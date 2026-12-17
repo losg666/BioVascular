@@ -23,6 +23,9 @@
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellData.h>
+#include <vtkCommand.h>
+#include <vtkHandleWidget.h>
+#include <vtkPoints.h>
 #include <vtkDataSetMapper.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkPointSet.h>
@@ -55,6 +58,12 @@ MainWindow::MainWindow()
     highlight->GetProperty()->SetLineWidth(3);
     highlight->VisibilityOff();
     renderer->AddActor(highlight);
+    cageView.setup(renderer, renderWindow->GetInteractor());
+    for (auto& handle : cageView.handles)
+    {
+        handle->AddObserver(vtkCommand::InteractionEvent, this, &MainWindow::previewCage);
+        handle->AddObserver(vtkCommand::EndInteractionEvent, this, &MainWindow::finishCage);
+    }
 
     auto* bar = addToolBar("Mesh");
     bar->setMovable(false);
@@ -67,6 +76,9 @@ MainWindow::MainWindow()
     undo->setShortcut(QKeySequence::Undo);
     redo->setShortcut(QKeySequence::Redo);
     bar->addAction("Reset view", this, &MainWindow::resetView);
+    editCage = bar->addAction("Edit cage");
+    editCage->setCheckable(true);
+    connect(editCage, &QAction::toggled, this, &MainWindow::toggleCage);
 
     auto* dock = new QDockWidget("Tetrahedral mesh", this);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
@@ -114,6 +126,7 @@ MainWindow::MainWindow()
     reduction->setValue(25);
     reduction->setSuffix(" %");
     limit = new QDoubleSpinBox;
+    limit->setObjectName("minimumQuality");
     limit->setRange(0, 1);
     limit->setDecimals(4);
     limit->setSingleStep(0.01);
@@ -122,7 +135,7 @@ MainWindow::MainWindow()
     form->addRow("Radius reduction", reduction);
     form->addRow("Minimum |scaled J|", limit);
     layout->addLayout(form);
-    auto* apply = new QPushButton("Apply narrowing");
+    apply = new QPushButton("Apply narrowing");
     apply->setObjectName("applyReduction");
     layout->addWidget(apply);
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyReduction);
@@ -130,7 +143,10 @@ MainWindow::MainWindow()
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    cageView.hide();
+}
 
 void MainWindow::loadSample()
 {
@@ -163,6 +179,7 @@ void MainWindow::loadFile(const QString& path)
 
 void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 {
+    editCage->setChecked(false);
     current = std::move(mesh);
     setWindowTitle(name + " - BioVascular");
     previousPoints.clear();
@@ -171,6 +188,7 @@ void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     const bool volume = !current.volume.cells.empty();
     tools->parentWidget()->setVisible(volume);
     save->setEnabled(volume);
+    editCage->setEnabled(volume);
     const auto* bounds = current.data->GetBounds();
     start->setValue(bounds[4]);
     end->setValue(bounds[5]);
@@ -312,8 +330,13 @@ void MainWindow::applyReduction()
         QMessageBox::warning(this, "Change rejected", QString::fromStdString(error));
         return;
     }
+    commitPoints(std::move(next.points));
+}
+
+void MainWindow::commitPoints(bio::Positions points)
+{
     previousPoints = std::move(current.volume.points);
-    current.volume = std::move(next);
+    current.volume.points = std::move(points);
     current.data = bio::makeGrid(current.volume);
     undo->setEnabled(true);
     redo->setEnabled(false);
@@ -322,11 +345,75 @@ void MainWindow::applyReduction()
 
 void MainWindow::swapEdit()
 {
+    editCage->setChecked(false);
     previousPoints.swap(current.volume.points);
     current.data = bio::makeGrid(current.volume);
     redo->setEnabled(undo->isEnabled());
     undo->setEnabled(!redo->isEnabled());
     refreshMesh();
+}
+
+void MainWindow::toggleCage(bool enabled)
+{
+    if (enabled)
+    {
+        if (!cage.bind(current.volume.points, start->value(), end->value()))
+        {
+            editCage->setChecked(false);
+            statusBar()->showMessage("Choose a Z interval containing movable nodes", 5000);
+            return;
+        }
+        table->clearSelection();
+        controls = cage.plane(1);
+        cageView.show(cage);
+        renderer->ResetCameraClippingRange();
+        statusBar()->showMessage("Drag a white control. Release to check quality and commit.");
+    }
+    else
+    {
+        cageView.hide();
+        cage = {};
+        statusBar()->clearMessage();
+    }
+    start->setDisabled(enabled);
+    end->setDisabled(enabled);
+    reduction->setDisabled(enabled);
+    apply->setDisabled(enabled);
+    table->setDisabled(enabled);
+    renderWindow->Render();
+}
+
+void MainWindow::previewCage()
+{
+    // Only update the display copy during dragging. The core mesh remains the last valid state.
+    const auto points = cage.deform(cageView.readControls());
+    auto* display = current.data->GetPoints();
+    for (std::size_t i = 0; i < points.size(); ++i)
+        display->SetPoint(i, points[i].data());
+    display->Modified();
+    renderer->ResetCameraClippingRange();
+}
+
+void MainWindow::finishCage()
+{
+    const auto proposed = cageView.readControls();
+    auto points = cage.deform(proposed);
+    if (points == current.volume.points)
+    {
+        cageView.setControls(controls);
+        return;
+    }
+    const auto error = bio::checkDeformation(current.volume, points, limit->value());
+    if (!error.empty())
+    {
+        cageView.setControls(controls);
+        current.data = bio::makeGrid(current.volume);
+        refreshMesh();
+        statusBar()->showMessage("Rejected: " + QString::fromStdString(error));
+        return;
+    }
+    controls = proposed;
+    commitPoints(std::move(points));
 }
 
 void MainWindow::exportMesh()

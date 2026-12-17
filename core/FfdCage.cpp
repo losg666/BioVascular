@@ -1,0 +1,84 @@
+#include "FfdCage.h"
+#include "BernsteinBasis.h"
+#include "MeshQuality.h"
+#include <Eigen/Geometry>
+#include <numeric>
+
+namespace bio
+{
+bool FfdCage::bind(const Positions& points, double startZ, double endZ)
+{
+    if (points.empty() || !(endZ > startZ) || !std::isfinite(endZ - startZ))
+        return false;
+    Eigen::AlignedBox3d box;
+    for (const auto& p : points)
+        box.extend(p);
+    const auto size = box.sizes().eval();
+    if (!(size.x() > 0 && size.y() > 0) || !size.allFinite())
+        return false;
+
+    const double levels[] = {startZ, std::midpoint(startZ, endZ), endZ};
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        const auto& low = box.min();
+        const auto& high = box.max();
+        planes[layer] = {{{low.x(), low.y(), levels[layer]}, {high.x(), low.y(), levels[layer]},
+                          {high.x(), high.y(), levels[layer]}, {low.x(), high.y(), levels[layer]}}};
+    }
+    reference = points;
+    weights.assign(points.size(), Eigen::Vector4d::Zero());
+    bool active = false;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const auto& point = points[i];
+        if (point.z() <= startZ || point.z() >= endZ)
+            continue;
+        const double u = (point.x() - box.min().x()) / size.x();
+        const double v = (point.y() - box.min().y()) / size.y();
+        const double w = (point.z() - startZ) / (endZ - startZ);
+        const double middle = bernsteinBasis(2, w)[1];
+        weights[i] = middle * Eigen::Vector4d((1-u)*(1-v), u*(1-v), u*v, (1-u)*v);
+        active = true;
+    }
+    return active;
+}
+
+Positions FfdCage::deform(const ControlPlane& middle) const
+{
+    Eigen::Matrix<double, 3, 4> delta;
+    for (int i = 0; i < 4; ++i)
+        delta.col(i) = middle[i] - planes[1][i];
+    Positions points = reference;
+    for (std::size_t i = 0; i < points.size(); ++i)
+        points[i] += delta * weights[i];
+    return points;
+}
+
+std::string checkDeformation(const MeshData& mesh, const Positions& candidate, double minimumQuality)
+{
+    if (candidate.size() != mesh.points.size() || !(minimumQuality >= 0 && minimumQuality <= 1))
+        return "Invalid deformation size or quality limit";
+    for (const auto& p : candidate)
+        if (!p.allFinite())
+            return "Non-finite coordinates";
+
+    // Cells crossing a fixed plane still need validation when just one node moved.
+    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+    {
+        const auto& c = mesh.cells[i];
+        const Tetrahedron after{candidate[c[0]], candidate[c[1]], candidate[c[2]], candidate[c[3]]};
+        const auto before = mesh.tetrahedron(i);
+        if (before == after)
+            continue;
+        const auto base = evaluateQuality(before);
+        const auto q = evaluateQuality(after);
+        if (base.degenerate || q.degenerate)
+            return "Degenerate cell " + std::to_string(mesh.cellIds[i]);
+        if ((base.determinant < 0) != (q.determinant < 0))
+            return "Orientation change at cell " + std::to_string(mesh.cellIds[i]);
+        if (std::abs(q.scaledJacobian) < minimumQuality)
+            return "Below quality limit at cell " + std::to_string(mesh.cellIds[i]);
+    }
+    return {};
+}
+}

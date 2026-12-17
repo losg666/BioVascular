@@ -10,6 +10,7 @@ add_library(BioVascularCore STATIC
     core/MeshData.h
     core/TubeSample.h core/TubeSample.cpp
     core/TubeMorph.h core/TubeMorph.cpp
+    core/FfdCage.h core/FfdCage.cpp
     core/MeshValidation.h core/MeshValidation.cpp
     core/MeshQuality.h core/MeshQuality.cpp
     core/BernsteinBasis.h core/BernsteinBasis.cpp
@@ -35,13 +36,14 @@ endif()
 if(BIOVASCULAR_BUILD_DESKTOP)
     find_package(VTK 9.2 REQUIRED COMPONENTS
         CommonCore CommonDataModel GUISupportQt InteractionStyle RenderingCore RenderingOpenGL2
-        IOGeometry IOXML
+        IOGeometry IOXML InteractionWidgets
     )
     find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets)
     add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
     target_include_directories(BioVascularIO PUBLIC io)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
+        app/CageView.h app/CageView.cpp
         app/QtCompat.h app/QualityHistogram.h app/QualityHistogram.cpp)
     target_include_directories(BioVascularUI PUBLIC app)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})

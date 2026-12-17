@@ -1,0 +1,25 @@
+#pragma once
+#include "MeshData.h"
+#include <string>
+
+namespace bio
+{
+using Positions = std::vector<Eigen::Vector3d>;
+using ControlPlane = std::array<Eigen::Vector3d, 4>;
+
+// The two end planes stay fixed. Only the four middle controls contribute displacements.
+class FfdCage
+{
+public:
+    bool bind(const Positions& points, double startZ, double endZ);
+    const ControlPlane& plane(int layer) const { return planes.at(layer); }
+    Positions deform(const ControlPlane& middle) const;
+
+private:
+    std::array<ControlPlane, 3> planes;
+    Positions reference;
+    std::vector<Eigen::Vector4d> weights;
+};
+
+std::string checkDeformation(const MeshData& mesh, const Positions& candidate, double minimumQuality);
+}

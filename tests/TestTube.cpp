@@ -1,4 +1,5 @@
 #include "TubeMorph.h"
+#include "FfdCage.h"
 #include "TubeSample.h"
 #include "MeshValidation.h"
 #include "MeshQuality.h"
@@ -19,6 +20,25 @@ TEST(Tube, ConformingPrisms)
         volume += q.determinant / 6;
     }
     EXPECT_NEAR(volume, 6 * 8 * std::sin(std::numbers::pi / 8), 1e-11);
+}
+
+TEST(FfdCage, RecomputeFromReferenceAndPinEnds)
+{
+    const auto mesh = bio::makeTubeSample();
+    bio::FfdCage cage;
+    ASSERT_TRUE(cage.bind(mesh.points, 0, 6));
+    auto controls = cage.plane(1);
+    EXPECT_EQ(cage.deform(controls), mesh.points);
+    controls[0].x() += 0.8;
+    const auto points = cage.deform(controls);
+    EXPECT_EQ(points, cage.deform(controls));
+    EXPECT_EQ(points.front(), mesh.points.front());
+    EXPECT_EQ(points.back(), mesh.points.back());
+    EXPECT_NEAR(points[8 * 17].x(), 0.1, 1e-12);
+    EXPECT_EQ(cage.deform(cage.plane(1)), mesh.points);
+    EXPECT_TRUE(bio::checkDeformation(mesh, points, 0).empty());
+    controls[0].x() += 20;
+    EXPECT_FALSE(bio::checkDeformation(mesh, cage.deform(controls), 0).empty());
 }
 
 TEST(Tube, LocalReductionKeepsOutsideFixed)

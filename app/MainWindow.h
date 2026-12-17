@@ -5,6 +5,7 @@
 #include "VtkMesh.h"
 #include "MeshQuality.h"
 #include "QualityHistogram.h"
+#include "CageView.h"
 #include <QMainWindow>
 #include <vtkNew.h>
 
@@ -34,6 +35,10 @@ private:
     void resetView();
     void applyReduction();
     void swapEdit();
+    void toggleCage(bool enabled);
+    void previewCage();
+    void finishCage();
+    void commitPoints(bio::Positions points);
 
     bio::VtkMesh current;
     std::vector<Eigen::Vector3d> previousPoints;
@@ -43,7 +48,12 @@ private:
     vtkNew<vtkDataSetMapper> mapper;
     vtkNew<vtkActor> model;
     vtkNew<vtkActor> highlight;
+    CageView cageView;
+    bio::FfdCage cage;
+    bio::ControlPlane controls;
 
+    QAction* editCage;
+    class QPushButton* apply;
     QAction* save;
     QAction* undo;
     QAction* redo;
