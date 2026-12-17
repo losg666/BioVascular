@@ -8,7 +8,7 @@ std::string narrowTube(const MeshData& reference, const TubeMorph& settings, Mes
     if (!(settings.reduction > 0 && settings.reduction <= 1))
         return "Invalid radius reduction";
     FfdCage cage;
-    if (!cage.bind(reference.points, settings.startZ, settings.endZ))
+    if (!cage.bind(reference.points, settings.startZ, settings.endZ, settings.region))
         return "No movable nodes in this interval";
 
     auto middle = cage.plane(1);

@@ -9,6 +9,8 @@ option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
 add_library(BioVascularCore STATIC
     core/MeshData.h
     core/TubeSample.h core/TubeSample.cpp
+    core/BranchSample.h core/BranchSample.cpp
+    core/MeshRegions.h core/MeshRegions.cpp
     core/TubeMorph.h core/TubeMorph.cpp
     core/FfdCage.h core/FfdCage.cpp
     core/MeshValidation.h core/MeshValidation.cpp

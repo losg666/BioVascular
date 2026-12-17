@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QMessageBox>
@@ -163,6 +164,44 @@ TEST(Desktop, DragCageAndRejectBelowLimit)
     undo->trigger();
     EXPECT_FALSE(edit->isChecked());
     EXPECT_EQ(summary->text(), baseline);
+}
+
+TEST(Desktop, EditAndExportOneOutlet)
+{
+    MainWindow window;
+    window.show();
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->text() == "Branch sample")
+            action->trigger();
+    QApplication::processEvents();
+    auto* region = window.findChild<QComboBox*>();
+    auto* apply = window.findChild<QPushButton*>("applyReduction");
+    ASSERT_TRUE(region && apply);
+    ASSERT_EQ(region->count(), 3);
+    ASSERT_EQ(region->currentIndex(), 1);
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const auto path = temp.filePath("branch.vtu");
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh original;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), original), "");
+    apply->click();
+    QApplication::processEvents();
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".branch.png"));
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh changed;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), changed), "");
+    EXPECT_EQ(original.volume.cells, changed.volume.cells);
+    EXPECT_EQ(original.volume.cellIds, changed.volume.cellIds);
+    EXPECT_EQ(original.volume.nodeIds, changed.volume.nodeIds);
+    EXPECT_NE(original.volume.points, changed.volume.points);
+    for (std::size_t i = 0; i < original.volume.points.size(); ++i)
+    {
+        const auto& point = original.volume.points[i];
+        if (point.x() > 0 || point.z() <= 0 || point.z() == 3)
+            ASSERT_EQ(point, changed.volume.points[i]);
+    }
 }
 
 int main(int argc, char** argv)

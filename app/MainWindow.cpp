@@ -1,10 +1,12 @@
 #include "MainWindow.h"
 #include "MoveNodes.h"
+#include "BranchSample.h"
 #include "TubeMorph.h"
 #include "TubeSample.h"
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -71,6 +73,7 @@ MainWindow::MainWindow()
     bar->setMovable(false);
     bar->addAction("Open...", this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
     bar->addAction("Tube sample", this, &MainWindow::loadSample);
+    bar->addAction("Branch sample", this, &MainWindow::loadBranch);
     save = bar->addAction("Export VTU...", this, &MainWindow::exportMesh);
     bar->addSeparator();
     auto* undo = bar->addAction("Undo", this, &MainWindow::undoEdit);
@@ -126,7 +129,14 @@ MainWindow::MainWindow()
     {
         box->setDecimals(8);
         box->setRange(-1e12, 1e12);
+        box->setKeyboardTracking(false);
+        connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::clearRegions);
     }
+    region = new QComboBox;
+    region->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    region->setMinimumContentsLength(18);
+    detect = new QPushButton("Find regions");
+    connect(detect, &QPushButton::clicked, this, &MainWindow::findRegions);
     reduction = new QDoubleSpinBox;
     reduction->setObjectName("reduction");
     reduction->setRange(0.01, 100);
@@ -139,6 +149,7 @@ MainWindow::MainWindow()
     limit->setSingleStep(0.01);
     form->addRow("Start Z", start);
     form->addRow("End Z", end);
+    form->addRow(detect, region);
     form->addRow("Radius reduction", reduction);
     form->addRow("Minimum |scaled J|", limit);
     layout->addLayout(form);
@@ -163,6 +174,52 @@ void MainWindow::loadSample()
     installMesh(std::move(sample), "Synthetic tube");
 }
 
+void MainWindow::loadBranch()
+{
+    bio::VtkMesh sample;
+    sample.volume = bio::makeBranchSample();
+    sample.data = bio::makeGrid(sample.volume);
+    if (!installMesh(std::move(sample), "Synthetic bifurcation"))
+        return;
+    start->setValue(0);
+    findRegions();
+    region->setCurrentIndex(1);
+    renderer->GetActiveCamera()->SetPosition(0, -10, 1);
+    renderer->GetActiveCamera()->SetFocalPoint(0, 0, 0);
+    renderer->ResetCamera();
+    renderWindow->Render();
+}
+
+void MainWindow::clearRegions()
+{
+    regions.clear();
+    region->clear();
+    region->addItem("All nodes in interval");
+}
+
+void MainWindow::findRegions()
+{
+    clearRegions();
+    regions = bio::connectedRegions(current.volume, start->value(), end->value());
+    for (const auto& nodes : regions)
+    {
+        double x = 0;
+        for (auto index : nodes)
+            x += current.volume.points[index].x();
+        region->addItem(QString("%1: X=%2 (%3)").arg(region->count()).arg(x / nodes.size(), 0, 'g', 4)
+                        .arg(nodes.size()));
+    }
+    statusBar()->showMessage(QString("Found %1 connected regions in the open Z interval").arg(regions.size()), 5000);
+}
+
+std::span<const std::size_t> MainWindow::selectedRegion() const
+{
+    const int index = region->currentIndex();
+    if (index <= 0)
+        return {};
+    return regions.at(index - 1);
+}
+
 void MainWindow::openFile()
 {
     const auto path = QFileDialog::getOpenFileName(this, "Open mesh", {}, "Meshes (*.vtu *.vtp *.stl)");
@@ -184,10 +241,11 @@ void MainWindow::loadFile(const QString& path)
     installMesh(std::move(mesh), QFileInfo(path).fileName());
 }
 
-void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
+bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 {
     if (!confirmReplacement())
-        return;
+        return false;
+    clearRegions();
     editCage->setChecked(false);
     history.clear();
     current = std::move(mesh);
@@ -204,6 +262,7 @@ void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     end->setValue(bounds[5]);
     refreshMesh(true);
     resetView();
+    return true;
 }
 
 void MainWindow::refreshMesh(bool initial)
@@ -332,7 +391,8 @@ void MainWindow::resetView()
 
 void MainWindow::applyReduction()
 {
-    const bio::TubeMorph settings{start->value(), end->value(), reduction->value() / 100, limit->value()};
+    const bio::TubeMorph settings{start->value(), end->value(), reduction->value() / 100,
+                                  limit->value(), selectedRegion()};
     bio::MeshData next;
     const auto error = bio::narrowTube(current.volume, settings, next);
     if (!error.empty())
@@ -393,7 +453,7 @@ void MainWindow::toggleCage(bool enabled)
 {
     if (enabled)
     {
-        if (!cage.bind(current.volume.points, start->value(), end->value()))
+        if (!cage.bind(current.volume.points, start->value(), end->value(), selectedRegion()))
         {
             editCage->setChecked(false);
             statusBar()->showMessage("Choose a Z interval containing movable nodes", 5000);
@@ -413,6 +473,8 @@ void MainWindow::toggleCage(bool enabled)
     }
     start->setDisabled(enabled);
     end->setDisabled(enabled);
+    region->setDisabled(enabled);
+    detect->setDisabled(enabled);
     reduction->setDisabled(enabled);
     apply->setDisabled(enabled);
     table->setDisabled(enabled);

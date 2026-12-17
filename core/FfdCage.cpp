@@ -6,13 +6,20 @@
 
 namespace bio
 {
-bool FfdCage::bind(const Positions& points, double startZ, double endZ)
+bool FfdCage::bind(const Positions& points, double startZ, double endZ,
+                   std::span<const std::size_t> region)
 {
     if (points.empty() || !(endZ > startZ) || !std::isfinite(endZ - startZ))
         return false;
     Eigen::AlignedBox3d box;
-    for (const auto& p : points)
-        box.extend(p);
+    const auto count = region.empty() ? points.size() : region.size();
+    for (std::size_t j = 0; j < count; ++j)
+    {
+        const auto i = region.empty() ? j : region[j];
+        if (i >= points.size())
+            return false;
+        box.extend(points[i]);
+    }
     const auto size = box.sizes().eval();
     if (!(size.x() > 0 && size.y() > 0) || !size.allFinite())
         return false;
@@ -28,8 +35,9 @@ bool FfdCage::bind(const Positions& points, double startZ, double endZ)
     reference = points;
     weights.assign(points.size(), Eigen::Vector4d::Zero());
     bool active = false;
-    for (std::size_t i = 0; i < points.size(); ++i)
+    for (std::size_t j = 0; j < count; ++j)
     {
+        const auto i = region.empty() ? j : region[j];
         const auto& point = points[i];
         if (point.z() <= startZ || point.z() >= endZ)
             continue;

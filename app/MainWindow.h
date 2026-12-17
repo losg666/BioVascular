@@ -6,11 +6,13 @@
 #include "MeshQuality.h"
 #include "QualityHistogram.h"
 #include "CageView.h"
+#include "MeshRegions.h"
 #include <QMainWindow>
 #include <QUndoStack>
 #include <vtkNew.h>
 
 class QDoubleSpinBox;
+class QComboBox;
 class QLabel;
 class QTableWidget;
 class vtkActor;
@@ -32,7 +34,11 @@ private:
     bool confirmReplacement();
     void openFile();
     bool exportMesh();
-    void installMesh(bio::VtkMesh mesh, const QString& name);
+    bool installMesh(bio::VtkMesh mesh, const QString& name);
+    void loadBranch();
+    void findRegions();
+    void clearRegions();
+    std::span<const std::size_t> selectedRegion() const;
     void refreshMesh(bool initial = false);
     void filterCells();
     void locateCell();
@@ -73,4 +79,7 @@ private:
     QDoubleSpinBox* end;
     QDoubleSpinBox* reduction;
     QDoubleSpinBox* limit;
+    QComboBox* region;
+    QPushButton* detect;
+    std::vector<bio::MeshRegion> regions;
 };

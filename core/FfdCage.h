@@ -1,5 +1,6 @@
 #pragma once
 #include "MeshData.h"
+#include <span>
 #include <string>
 
 namespace bio
@@ -11,7 +12,8 @@ using ControlPlane = std::array<Eigen::Vector3d, 4>;
 class FfdCage
 {
 public:
-    bool bind(const Positions& points, double startZ, double endZ);
+    bool bind(const Positions& points, double startZ, double endZ,
+              std::span<const std::size_t> region = {});
     const ControlPlane& plane(int layer) const { return planes.at(layer); }
     Positions deform(const ControlPlane& middle) const;
 

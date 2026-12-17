@@ -1,4 +1,6 @@
 #include "TubeMorph.h"
+#include "BranchSample.h"
+#include "MeshRegions.h"
 #include "FfdCage.h"
 #include "TubeSample.h"
 #include "MeshValidation.h"
@@ -56,6 +58,28 @@ TEST(Tube, LocalReductionKeepsOutsideFixed)
             EXPECT_EQ(result.points[i], p);
         if (p.z() == 3)
             EXPECT_NEAR(result.points[i].x(), 0.75 * p.x(), 1e-12);
+    }
+}
+
+TEST(Branch, IsolateOneOutlet)
+{
+    const auto mesh = bio::makeBranchSample();
+    ASSERT_TRUE(bio::validateMesh(mesh).empty());
+    ASSERT_EQ(mesh.cells.size(), 10368);
+    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+        ASSERT_GT(bio::evaluateQuality(mesh.tetrahedron(i)).scaledJacobian, 0) << i;
+    ASSERT_EQ(bio::connectedRegions(mesh, -3, 3).size(), 1);
+    const auto regions = bio::connectedRegions(mesh, 0, 3);
+    ASSERT_EQ(regions.size(), 2);
+    ASSERT_EQ(regions[0].size(), 539);
+    ASSERT_EQ(regions[1].size(), 539);
+    bio::MeshData result;
+    ASSERT_EQ(bio::narrowTube(mesh, {0,3,0.25,0,regions[0]}, result), "");
+    EXPECT_NE(result.points, mesh.points);
+    for (std::size_t i = 0; i < mesh.points.size(); ++i)
+    {
+        if (mesh.points[i].z() <= 0 || mesh.points[i].z() == 3 || mesh.points[i].x() > 0)
+            ASSERT_EQ(mesh.points[i], result.points[i]);
     }
 }
 
