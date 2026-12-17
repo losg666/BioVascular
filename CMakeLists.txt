@@ -5,6 +5,7 @@ include(CTest)
 include(FetchContent)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
 option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
+option(BIOVASCULAR_BUILD_BENCHMARK "Build the synthetic tube benchmark" OFF)
 
 add_library(BioVascularCore STATIC
     core/MeshData.h
@@ -33,6 +34,11 @@ else()
     )
     FetchContent_MakeAvailable(eigen)
     target_include_directories(BioVascularCore SYSTEM PUBLIC "${eigen_SOURCE_DIR}")
+endif()
+
+if(BIOVASCULAR_BUILD_BENCHMARK)
+    add_executable(TubeBenchmark tools/TubeBenchmark.cpp)
+    target_link_libraries(TubeBenchmark PRIVATE BioVascularCore)
 endif()
 
 if(BIOVASCULAR_BUILD_DESKTOP)

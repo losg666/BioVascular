@@ -15,10 +15,14 @@ public:
     bool bind(const Positions& points, double startZ, double endZ,
               std::span<const std::size_t> region = {});
     const ControlPlane& plane(int layer) const { return planes.at(layer); }
-    Positions deform(const ControlPlane& middle) const;
+    // The returned buffer is reused on each preview. Copy it only when committing.
+    const Positions& deform(const ControlPlane& middle);
+    std::span<const std::size_t> activeNodes() const { return indices; }
 
 private:
     std::array<ControlPlane, 3> planes;
+    Positions preview;
+    std::vector<std::size_t> indices;
     Positions reference;
     std::vector<Eigen::Vector4d> weights;
 };

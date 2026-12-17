@@ -61,6 +61,28 @@ TEST(Tube, LocalReductionKeepsOutsideFixed)
     }
 }
 
+TEST(Tube, MidSectionAreaAndFailedEdit)
+{
+    const auto mesh = bio::makeTubeSample();
+    bio::MeshData result;
+    ASSERT_EQ(bio::narrowTube(mesh, {0,6,0.25,0}, result), "");
+
+    // The middle layer contains one center followed by the 16 ordered boundary vertices.
+    double area = 0;
+    for (int i = 0; i < 16; ++i)
+    {
+        const auto& a = result.points[8 * 17 + 1 + i];
+        const auto& b = result.points[8 * 17 + 1 + (i + 1) % 16];
+        area += (a.x() * b.y() - a.y() * b.x()) / 2;
+    }
+    const double originalArea = 8 * std::sin(std::numbers::pi / 8);
+    EXPECT_NEAR(area / originalArea, 0.5625, 1e-12);
+    const auto saved = result;
+    EXPECT_FALSE(bio::narrowTube(saved, {0,6,1,0}, result).empty());
+    EXPECT_EQ(saved.points, result.points);
+    EXPECT_EQ(saved.cells, result.cells);
+}
+
 TEST(Branch, IsolateOneOutlet)
 {
     const auto mesh = bio::makeBranchSample();

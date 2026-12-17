@@ -484,9 +484,9 @@ void MainWindow::toggleCage(bool enabled)
 void MainWindow::previewCage()
 {
     // Only update the display copy during dragging. The core mesh remains the last valid state.
-    const auto points = cage.deform(cageView.readControls());
+    const auto& points = cage.deform(cageView.readControls());
     auto* display = current.data->GetPoints();
-    for (std::size_t i = 0; i < points.size(); ++i)
+    for (auto i : cage.activeNodes())
         display->SetPoint(i, points[i].data());
     display->Modified();
     renderer->ResetCameraClippingRange();
@@ -495,7 +495,7 @@ void MainWindow::previewCage()
 void MainWindow::finishCage()
 {
     const auto proposed = cageView.readControls();
-    auto points = cage.deform(proposed);
+    const auto& points = cage.deform(proposed);
     if (points == current.volume.points)
     {
         cageView.setControls(controls);
@@ -511,7 +511,7 @@ void MainWindow::finishCage()
         return;
     }
     controls = proposed;
-    commitPoints(std::move(points));
+    commitPoints(points);
 }
 
 bool MainWindow::exportMesh()

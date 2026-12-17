@@ -3,5 +3,5 @@
 
 namespace bio
 {
-MeshData makeTubeSample();
+MeshData makeTubeSample(std::size_t layers = 16);
 }

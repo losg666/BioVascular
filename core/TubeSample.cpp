@@ -3,15 +3,16 @@
 
 namespace bio
 {
-MeshData makeTubeSample()
+MeshData makeTubeSample(std::size_t layers)
 {
     constexpr std::size_t sectors = 16;
-    constexpr std::size_t layers = 16;
     constexpr std::size_t stride = sectors + 1;
     MeshData mesh;
+    mesh.points.reserve((layers + 1) * stride);
+    mesh.cells.reserve(layers * sectors * 3);
     for (std::size_t k = 0; k <= layers; ++k)
     {
-        const double z = 6.0 * k / layers;
+        const double z = 0.375 * k;
         mesh.points.emplace_back(0, 0, z);
         for (std::size_t i = 0; i < sectors; ++i)
         {
@@ -33,6 +34,8 @@ MeshData makeTubeSample()
             mesh.cells.push_back({a, a + stride, b + stride, c + stride});
         }
     }
+    mesh.nodeIds.reserve(mesh.points.size());
+    mesh.cellIds.reserve(mesh.cells.size());
     for (std::size_t i = 0; i < mesh.points.size(); ++i)
         mesh.nodeIds.push_back(i + 1);
     for (std::size_t i = 0; i < mesh.cells.size(); ++i)

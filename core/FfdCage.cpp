@@ -32,34 +32,39 @@ bool FfdCage::bind(const Positions& points, double startZ, double endZ,
         planes[layer] = {{{low.x(), low.y(), levels[layer]}, {high.x(), low.y(), levels[layer]},
                           {high.x(), high.y(), levels[layer]}, {low.x(), high.y(), levels[layer]}}};
     }
-    reference = points;
-    weights.assign(points.size(), Eigen::Vector4d::Zero());
-    bool active = false;
+    preview = points;
+    indices.clear();
+    reference.clear();
+    weights.clear();
     for (std::size_t j = 0; j < count; ++j)
     {
         const auto i = region.empty() ? j : region[j];
+        if (points[i].z() > startZ && points[i].z() < endZ)
+            indices.push_back(i);
+    }
+    reference.reserve(indices.size());
+    weights.reserve(indices.size());
+    for (auto i : indices)
+    {
         const auto& point = points[i];
-        if (point.z() <= startZ || point.z() >= endZ)
-            continue;
         const double u = (point.x() - box.min().x()) / size.x();
         const double v = (point.y() - box.min().y()) / size.y();
         const double w = (point.z() - startZ) / (endZ - startZ);
         const double middle = bernsteinBasis(2, w)[1];
-        weights[i] = middle * Eigen::Vector4d((1-u)*(1-v), u*(1-v), u*v, (1-u)*v);
-        active = true;
+        reference.push_back(point);
+        weights.push_back(middle * Eigen::Vector4d((1-u)*(1-v), u*(1-v), u*v, (1-u)*v));
     }
-    return active;
+    return !indices.empty();
 }
 
-Positions FfdCage::deform(const ControlPlane& middle) const
+const Positions& FfdCage::deform(const ControlPlane& middle)
 {
     Eigen::Matrix<double, 3, 4> delta;
     for (int i = 0; i < 4; ++i)
         delta.col(i) = middle[i] - planes[1][i];
-    Positions points = reference;
-    for (std::size_t i = 0; i < points.size(); ++i)
-        points[i] += delta * weights[i];
-    return points;
+    for (std::size_t i = 0; i < indices.size(); ++i)
+        preview[indices[i]] = reference[i] + delta * weights[i];
+    return preview;
 }
 
 std::string checkDeformation(const MeshData& mesh, const Positions& candidate, double minimumQuality)
