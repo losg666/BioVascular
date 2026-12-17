@@ -1,8 +1,10 @@
 #include "MainWindow.h"
+#include "MoveNodes.h"
 #include "TubeMorph.h"
 #include "TubeSample.h"
 
 #include <QAction>
+#include <QCloseEvent>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -71,8 +73,13 @@ MainWindow::MainWindow()
     bar->addAction("Tube sample", this, &MainWindow::loadSample);
     save = bar->addAction("Export VTU...", this, &MainWindow::exportMesh);
     bar->addSeparator();
-    undo = bar->addAction("Undo", this, &MainWindow::swapEdit);
-    redo = bar->addAction("Redo", this, &MainWindow::swapEdit);
+    auto* undo = bar->addAction("Undo", this, &MainWindow::undoEdit);
+    auto* redo = bar->addAction("Redo", this, &MainWindow::redoEdit);
+    undo->setEnabled(false);
+    redo->setEnabled(false);
+    connect(&history, &QUndoStack::canUndoChanged, undo, &QAction::setEnabled);
+    connect(&history, &QUndoStack::canRedoChanged, redo, &QAction::setEnabled);
+    connect(&history, &QUndoStack::cleanChanged, this, &MainWindow::updateModified);
     undo->setShortcut(QKeySequence::Undo);
     redo->setShortcut(QKeySequence::Redo);
     bar->addAction("Reset view", this, &MainWindow::resetView);
@@ -179,12 +186,15 @@ void MainWindow::loadFile(const QString& path)
 
 void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 {
+    if (!confirmReplacement())
+        return;
     editCage->setChecked(false);
+    history.clear();
     current = std::move(mesh);
-    setWindowTitle(name + " - BioVascular");
-    previousPoints.clear();
-    undo->setEnabled(false);
-    redo->setEnabled(false);
+    setWindowTitle(name + "[*] - BioVascular");
+    // Keep at most 32 steps and target a 256 MiB coordinate history budget.
+    const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
+    history.setUndoLimit(bytes ? int(std::clamp<std::size_t>((256u << 20) / bytes, 1, 32)) : 1);
     const bool volume = !current.volume.cells.empty();
     tools->parentWidget()->setVisible(volume);
     save->setEnabled(volume);
@@ -192,11 +202,11 @@ void MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     const auto* bounds = current.data->GetBounds();
     start->setValue(bounds[4]);
     end->setValue(bounds[5]);
-    refreshMesh();
+    refreshMesh(true);
     resetView();
 }
 
-void MainWindow::refreshMesh()
+void MainWindow::refreshMesh(bool initial)
 {
     mapper->SetInputData(current.data);
     model->VisibilityOn();
@@ -245,7 +255,7 @@ void MainWindow::refreshMesh()
     mapper->SetScalarModeToUseCellData();
     mapper->SetColorModeToDirectScalars();
     mapper->ScalarVisibilityOn();
-    if (previousPoints.empty())
+    if (initial)
     {
         originalBins = bins;
         originalVolume = volume;
@@ -335,22 +345,48 @@ void MainWindow::applyReduction()
 
 void MainWindow::commitPoints(bio::Positions points)
 {
-    previousPoints = std::move(current.volume.points);
-    current.volume.points = std::move(points);
+    history.push(new MoveNodes(current.volume.points, std::move(points)));
     current.data = bio::makeGrid(current.volume);
-    undo->setEnabled(true);
-    redo->setEnabled(false);
     refreshMesh();
 }
 
-void MainWindow::swapEdit()
+void MainWindow::undoEdit()
 {
     editCage->setChecked(false);
-    previousPoints.swap(current.volume.points);
+    history.undo();
     current.data = bio::makeGrid(current.volume);
-    redo->setEnabled(undo->isEnabled());
-    undo->setEnabled(!redo->isEnabled());
     refreshMesh();
+}
+
+void MainWindow::redoEdit()
+{
+    editCage->setChecked(false);
+    history.redo();
+    current.data = bio::makeGrid(current.volume);
+    refreshMesh();
+}
+
+void MainWindow::updateModified()
+{
+    setWindowModified(!history.isClean());
+}
+
+bool MainWindow::confirmReplacement()
+{
+    if (history.isClean())
+        return true;
+    const auto answer = QMessageBox::question(this, "Unsaved geometry",
+        "Export the edited geometry and IDs before continuing?",
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+    return answer == QMessageBox::Discard || (answer == QMessageBox::Save && exportMesh());
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (confirmReplacement())
+        event->accept();
+    else
+        event->ignore();
 }
 
 void MainWindow::toggleCage(bool enabled)
@@ -416,30 +452,40 @@ void MainWindow::finishCage()
     commitPoints(std::move(points));
 }
 
-void MainWindow::exportMesh()
+bool MainWindow::exportMesh()
 {
-    auto path = QFileDialog::getSaveFileName(this, "Export geometry and IDs only", "mesh.vtu", "VTU (*.vtu)");
+    const auto path = QFileDialog::getSaveFileName(this, "Export geometry and IDs only", "mesh.vtu", "VTU (*.vtu)");
     if (path.isEmpty())
-        return;
+        return false;
     if (!path.endsWith(".vtu", Qt::CaseInsensitive))
     {
         QMessageBox::warning(this, "Export", "Choose a file ending in .vtu");
-        return;
+        return false;
     }
+    return saveGeometry(path);
+}
 
+bool MainWindow::saveGeometry(const QString& path)
+{
+    if (current.volume.cells.empty())
+        return false;
     vtkNew<vtkXMLUnstructuredGridWriter> writer;
     writer->SetInputData(bio::makeGrid(current.volume));
     writer->WriteToOutputStringOn();
     if (!writer->Write() || writer->GetErrorCode())
     {
         QMessageBox::warning(this, "Export", "Could not encode mesh");
-        return;
+        return false;
     }
     const auto bytes = writer->GetOutputString();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), bytes.size()) != qint64(bytes.size())
         || !file.commit())
+    {
         QMessageBox::warning(this, "Export", file.errorString());
-    else
-        statusBar()->showMessage("Exported geometry and IDs to " + path, 5000);
+        return false;
+    }
+    history.setClean();
+    statusBar()->showMessage("Exported geometry and IDs to " + path, 5000);
+    return true;
 }

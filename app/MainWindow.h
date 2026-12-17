@@ -7,6 +7,7 @@
 #include "QualityHistogram.h"
 #include "CageView.h"
 #include <QMainWindow>
+#include <QUndoStack>
 #include <vtkNew.h>
 
 class QDoubleSpinBox;
@@ -24,24 +25,29 @@ public:
     ~MainWindow() override;
     void loadSample();
     void loadFile(const QString& path);
+    bool saveGeometry(const QString& path);
 
 private:
+    void closeEvent(QCloseEvent* event) override;
+    bool confirmReplacement();
     void openFile();
-    void exportMesh();
+    bool exportMesh();
     void installMesh(bio::VtkMesh mesh, const QString& name);
-    void refreshMesh();
+    void refreshMesh(bool initial = false);
     void filterCells();
     void locateCell();
     void resetView();
     void applyReduction();
-    void swapEdit();
+    void undoEdit();
+    void redoEdit();
+    void updateModified();
     void toggleCage(bool enabled);
     void previewCage();
     void finishCage();
     void commitPoints(bio::Positions points);
 
     bio::VtkMesh current;
-    std::vector<Eigen::Vector3d> previousPoints;
+    QUndoStack history;
     std::vector<bio::CellQuality> quality;
     vtkNew<vtkGenericOpenGLRenderWindow> renderWindow;
     vtkNew<vtkRenderer> renderer;
@@ -55,8 +61,6 @@ private:
     QAction* editCage;
     class QPushButton* apply;
     QAction* save;
-    QAction* undo;
-    QAction* redo;
     QWidget* tools;
     QLabel* summary;
     QualityHistogram* histogram;

@@ -3,10 +3,13 @@
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QSurfaceFormat>
 #include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QVTKOpenGLNativeWidget.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
@@ -62,6 +65,42 @@ TEST(Desktop, NarrowAndRestore)
     EXPECT_TRUE(redo->isEnabled());
     redo->trigger();
     EXPECT_EQ(changed, summary->text());
+    EXPECT_TRUE(window.isWindowModified());
+    apply->click();
+    const auto twice = summary->text();
+    EXPECT_NE(changed, twice);
+    undo->trigger();
+    EXPECT_EQ(changed, summary->text());
+    undo->trigger();
+    EXPECT_EQ(baseline, summary->text());
+    EXPECT_FALSE(window.isWindowModified());
+    redo->trigger();
+    EXPECT_EQ(changed, summary->text());
+    EXPECT_TRUE(redo->isEnabled());
+    apply->click();
+    EXPECT_FALSE(redo->isEnabled());
+    QTimer::singleShot(0, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+            box->button(QMessageBox::Cancel)->click();
+    });
+    EXPECT_FALSE(window.close());
+    EXPECT_TRUE(window.isWindowModified());
+
+    QTemporaryDir temp;
+    ASSERT_TRUE(temp.isValid());
+    const auto path = temp.filePath(QString::fromUtf8("tube-\xe8\xa1\x80\xe7\xae\xa1.vtu"));
+    ASSERT_TRUE(window.saveGeometry(path));
+    EXPECT_FALSE(window.isWindowModified());
+    undo->trigger();
+    EXPECT_TRUE(window.isWindowModified());
+    redo->trigger();
+    EXPECT_FALSE(window.isWindowModified());
+    bio::VtkMesh restored;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), restored), "");
+    ASSERT_EQ(restored.volume.cells.size(), 768);
+    EXPECT_DOUBLE_EQ(restored.volume.points[8 * 17 + 1].x(), 0.5625);
+    window.loadFile(path);
+    EXPECT_EQ(summary->text().section("original", 0, 0), twice.section("original", 0, 0));
     window.loadSample();
     EXPECT_FALSE(undo->isEnabled());
     EXPECT_FALSE(redo->isEnabled());

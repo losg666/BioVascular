@@ -44,6 +44,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
         app/CageView.h app/CageView.cpp
+        app/MoveNodes.h app/MoveNodes.cpp
         app/QtCompat.h app/QualityHistogram.h app/QualityHistogram.cpp)
     target_include_directories(BioVascularUI PUBLIC app)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
