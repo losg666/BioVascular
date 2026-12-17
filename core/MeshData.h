@@ -1,0 +1,27 @@
+#pragma once
+
+#include "TetrahedronGeometry.h"
+#include <cstdint>
+#include <vector>
+
+namespace bio
+{
+using NodeId = std::int64_t;
+using CellId = std::int64_t;
+using TetCell = std::array<std::size_t, 4>;
+
+struct MeshData
+{
+    std::vector<Eigen::Vector3d> points;
+    std::vector<TetCell> cells;
+    // Connectivity uses local indices. External IDs need not be consecutive.
+    std::vector<NodeId> nodeIds;
+    std::vector<CellId> cellIds;
+
+    Tetrahedron tetrahedron(std::size_t index) const
+    {
+        const auto& c = cells.at(index);
+        return {points.at(c[0]), points.at(c[1]), points.at(c[2]), points.at(c[3])};
+    }
+};
+}

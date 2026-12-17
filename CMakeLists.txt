@@ -6,6 +6,10 @@ include(FetchContent)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
 
 add_library(BioVascularCore STATIC
+    core/MeshData.h
+    core/MeshValidation.h core/MeshValidation.cpp
+    core/MeshQuality.h core/MeshQuality.cpp
+    core/BernsteinBasis.h core/BernsteinBasis.cpp
     core/TetrahedronGeometry.h
     core/TetrahedronGeometry.cpp
 )
@@ -49,7 +53,7 @@ if(BUILD_TESTING)
         )
         FetchContent_MakeAvailable(googletest)
     endif()
-    add_executable(BioVascularTests tests/TestTetrahedronGeometry.cpp)
+    add_executable(BioVascularTests tests/TestTetrahedronGeometry.cpp tests/TestMesh.cpp)
     target_link_libraries(BioVascularTests PRIVATE BioVascularCore GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(BioVascularTests)
