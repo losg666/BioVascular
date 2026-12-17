@@ -4,9 +4,12 @@ project(BioVascular VERSION 0.1.0 LANGUAGES CXX)
 include(CTest)
 include(FetchContent)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
+option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
 
 add_library(BioVascularCore STATIC
     core/MeshData.h
+    core/TubeSample.h core/TubeSample.cpp
+    core/TubeMorph.h core/TubeMorph.cpp
     core/MeshValidation.h core/MeshValidation.cpp
     core/MeshQuality.h core/MeshQuality.cpp
     core/BernsteinBasis.h core/BernsteinBasis.cpp
@@ -32,11 +35,19 @@ endif()
 if(BIOVASCULAR_BUILD_DESKTOP)
     find_package(VTK 9.2 REQUIRED COMPONENTS
         CommonCore CommonDataModel GUISupportQt InteractionStyle RenderingCore RenderingOpenGL2
+        IOGeometry IOXML
     )
     find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets)
+    add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
+    target_include_directories(BioVascularIO PUBLIC io)
+    target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
+    add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
+        app/QtCompat.h app/QualityHistogram.h app/QualityHistogram.cpp)
+    target_include_directories(BioVascularUI PUBLIC app)
+    target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
-    target_link_libraries(BioVascular PRIVATE BioVascularCore Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
-    vtk_module_autoinit(TARGETS BioVascular MODULES ${VTK_LIBRARIES})
+    target_link_libraries(BioVascular PRIVATE BioVascularUI)
+    vtk_module_autoinit(TARGETS BioVascularUI BioVascular MODULES ${VTK_LIBRARIES})
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BioVascular)
     set_property(TARGET BioVascular PROPERTY VS_DEBUGGER_ENVIRONMENT
         "PATH=$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>;$<TARGET_FILE_DIR:VTK::CommonCore>;%PATH%")
@@ -53,8 +64,24 @@ if(BUILD_TESTING)
         )
         FetchContent_MakeAvailable(googletest)
     endif()
-    add_executable(BioVascularTests tests/TestTetrahedronGeometry.cpp tests/TestMesh.cpp)
+    add_executable(BioVascularTests tests/TestTetrahedronGeometry.cpp tests/TestMesh.cpp tests/TestTube.cpp)
     target_link_libraries(BioVascularTests PRIVATE BioVascularCore GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(BioVascularTests)
+    if(BIOVASCULAR_BUILD_DESKTOP)
+        add_executable(BioVascularIOTests tests/TestVtkMesh.cpp)
+        target_link_libraries(BioVascularIOTests PRIVATE BioVascularIO GTest::gtest_main)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/io-tests")
+        add_test(NAME MeshIO COMMAND BioVascularIOTests WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/io-tests")
+        set_tests_properties(MeshIO PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>")
+        if(BIOVASCULAR_TEST_DESKTOP)
+            add_executable(DesktopTests tests/TestDesktop.cpp)
+            target_link_libraries(DesktopTests PRIVATE BioVascularUI GTest::gtest)
+            vtk_module_autoinit(TARGETS DesktopTests MODULES ${VTK_LIBRARIES})
+            add_test(NAME Desktop COMMAND DesktopTests)
+            set_tests_properties(Desktop PROPERTIES TIMEOUT 45 ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
+        endif()
+    endif()
 endif()

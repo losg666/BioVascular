@@ -5,7 +5,18 @@ An open-source workbench for patient-specific vascular biomechanics.
 
 BioVascular 从主动脉及其分支的四面体网格入手，研究一个具体问题：局部改变血管形状时，怎样让内部网格跟随变形，同时发现并阻止单元翻转？
 
-**当前进度 · 首周 Day 1**。桌面程序启动后显示一个标准四面体，状态栏显示节点数和有符号体积（1/6）。核心库已有四项几何测试。文件导入、质量筛选和 FFD 尚在规划中。仅面向科研与教学，不用于临床诊断或治疗决策。
+**当前进度 · 可运行原型**。支持四面体质量检查、直管局部收窄、单步撤销与重做、几何导出。仅面向科研与教学，不用于临床诊断或治疗决策。
+
+![合成直管收窄后的质量分布](docs/tube.png)
+
+## 试用合成直管
+
+1. 启动后自动载入 289 个节点、768 个四面体的直管。调整 **Show scaled J below**，点击表中任意一行，高亮对应四面体。**Reset view** 恢复全网格显示。
+2. 保持 Z 范围 0 至 6、半径缩小 25%，点击 **Apply narrowing**。体积从约 18.37 降至 12.88。直方图中的竖线表示初始分布。可用 **Undo**、**Redo** 对比。
+3. 将半径缩小量改为 100% 再提交。中间截面塌缩，程序应拒绝修改并报告单元 ID。
+4. **Export VTU** 输出双精度坐标、四面体连接和全局 ID。请保存到新文件，导出不含仿真场或其他属性。
+
+**Open** 或命令行首个参数可载入纯线性四面体 VTU，VTP 和 STL 仅供表面浏览。当前收窄工具沿平行 Z 轴、穿过包围盒中心的直线工作，适用于轴对齐的直管，不能跟随弯曲中心线。详见[算法与数据约定](docs/DEVELOPMENT.md)。
 
 ## 0.1 版本的演示目标
 
@@ -41,7 +52,7 @@ cmake --build build/core --config Release
 ctest --test-dir build/core -C Release --output-on-failure
 ```
 
-已在 Windows x64、VS2026、Qt 5.14.2、VTK 9.6 下验证 Debug 和 Release 构建及四项几何测试，并检查了 Release 视口。计划使用的 Qt 6 组合尚未验证。
+已在 Windows x64、VS2026、Qt 5.14.2、VTK 9.6 下验证 Debug 和 Release。配置时加上 `-DBIOVASCULAR_TEST_DESKTOP=ON` 可在有 OpenGL 的桌面上运行视口、筛选、变形与撤销测试。Qt 6 组合尚未验证。
 
 ## 数据与贡献
 

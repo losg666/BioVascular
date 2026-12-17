@@ -1,0 +1,61 @@
+#include "TubeMorph.h"
+#include "TubeSample.h"
+#include "MeshValidation.h"
+#include "MeshQuality.h"
+#include <gtest/gtest.h>
+#include <numbers>
+
+TEST(Tube, ConformingPrisms)
+{
+    const auto mesh = bio::makeTubeSample();
+    EXPECT_TRUE(bio::validateMesh(mesh).empty());
+    ASSERT_EQ(mesh.points.size(), 289);
+    ASSERT_EQ(mesh.cells.size(), 768);
+    double volume = 0;
+    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+    {
+        const auto q = bio::evaluateQuality(mesh.tetrahedron(i));
+        EXPECT_GT(q.scaledJacobian, 0);
+        volume += q.determinant / 6;
+    }
+    EXPECT_NEAR(volume, 6 * 8 * std::sin(std::numbers::pi / 8), 1e-11);
+}
+
+TEST(Tube, LocalReductionKeepsOutsideFixed)
+{
+    const auto mesh = bio::makeTubeSample();
+    bio::MeshData result;
+    ASSERT_EQ(bio::narrowTube(mesh, {1.5, 4.5, 0.25, 0}, result), "");
+    EXPECT_EQ(mesh.cells, result.cells);
+    EXPECT_EQ(mesh.nodeIds, result.nodeIds);
+    EXPECT_EQ(mesh.cellIds, result.cellIds);
+    for (std::size_t i = 0; i < mesh.points.size(); ++i)
+    {
+        const auto& p = mesh.points[i];
+        if (p.z() <= 1.5 || p.z() >= 4.5)
+            EXPECT_EQ(result.points[i], p);
+        if (p.z() == 3)
+            EXPECT_NEAR(result.points[i].x(), 0.75 * p.x(), 1e-12);
+    }
+}
+
+TEST(Tube, RejectInvalidChangesAtomically)
+{
+    const auto mesh = bio::makeTubeSample();
+    auto result = mesh;
+    EXPECT_FALSE(bio::narrowTube(mesh, {0,6,1,0}, result).empty());
+    EXPECT_FALSE(bio::narrowTube(mesh, {0,6,0.2,0.99}, result).empty());
+    EXPECT_FALSE(bio::narrowTube(mesh, {7,8,0.2,0}, result).empty());
+    EXPECT_EQ(result.points, mesh.points);
+}
+
+TEST(Tube, RejectSignChangeButKeepOriginalNegativeOrientation)
+{
+    bio::MeshData mesh{{{1,0,0},{1,1,0},{1,0,2},{2,0,1},{-2,0,1}},
+                       {{0,1,2,3}}, {1,2,3,4,5}, {77}};
+    bio::MeshData result;
+    EXPECT_EQ(bio::narrowTube(mesh, {0,2,0.75,0}, result), "Orientation change at cell 77");
+    std::swap(mesh.cells[0][0], mesh.cells[0][1]);
+    EXPECT_TRUE(bio::narrowTube(mesh, {0,2,0.1,0}, result).empty());
+    EXPECT_LT(bio::signedVolume(result.tetrahedron(0)), 0);
+}
