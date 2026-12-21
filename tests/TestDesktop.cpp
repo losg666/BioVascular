@@ -15,6 +15,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QWheelEvent>
 #include <QVTKOpenGLNativeWidget.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderWindowInteractor.h>
@@ -219,6 +220,116 @@ TEST(Desktop, EditAndExportOneOutlet)
 }
 
 #ifdef BIOVASCULAR_BUILD_MFEM
+TEST(Desktop, HollowFullLengthReduction)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QPushButton*>("createHollowTube")->click();
+    auto* end = window.findChild<QDoubleSpinBox*>("endZ");
+    ASSERT_EQ(end->value(), 6);
+    QWheelEvent scroll(QPointF(2,2), QPointF(2,2), QPoint(), QPoint(0,-360),
+                       Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(end, &scroll);
+    EXPECT_EQ(end->value(), 6);
+    window.findChild<QPushButton*>("applyReduction")->click();
+    QTemporaryDir temp;
+    const auto path = temp.filePath("narrow.vtu");
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh edited;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), edited), "");
+    ASSERT_EQ(edited.volume.points.size(), 1224);
+    for (std::size_t i = 0; i < edited.volume.points.size(); ++i)
+    {
+        const auto& point = edited.volume.points[i];
+        const double z = double(i/72)/16;
+        EXPECT_NEAR(point.z(), 6*z, 1e-12);
+        EXPECT_NEAR(point.head<2>().norm(), (1+0.1*(i%3))*(1-z*(1-z)), 1e-12);
+    }
+    end->setValue(3);
+    window.findChild<QPushButton*>("fullRange")->click();
+    ASSERT_EQ(end->value(), 6);
+    EXPECT_EQ(window.findChild<QComboBox*>("meshRegion")->currentIndex(), 0);
+}
+
+TEST(Desktop, TwoWayFlow)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("applyReduction")->click();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    tabs->setCurrentIndex(1);
+    auto* mode = window.findChild<QComboBox*>("solveMode");
+    mode->setCurrentIndex(1);
+    mode->setCurrentIndex(2);
+    auto* field = window.findChild<QComboBox*>("solidField");
+    ASSERT_EQ(field->count(), 5);
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    QApplication::processEvents();
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".two-way.png"));
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 2);
+    auto* summary = window.findChild<QLabel*>("solidSummary");
+    EXPECT_TRUE(summary->text().contains(QStringLiteral("残差")));
+    for (int index : {4, 2, 3, 1})
+    {
+        field->setCurrentIndex(index);
+        QApplication::processEvents();
+        if (!capture.isEmpty())
+            EXPECT_TRUE(window.grab().save(capture + ".field" + QString::number(index) + ".png"));
+    }
+    window.findChild<QComboBox*>("resultGeometry")->setCurrentIndex(1);
+    tabs->setCurrentIndex(1);
+    window.findChild<QDoubleSpinBox*>("density")->setValue(2);
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+}
+
+TEST(Desktop, CoupledFlow)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("applyReduction")->click();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    tabs->setCurrentIndex(1);
+    auto* mode = window.findChild<QComboBox*>("solveMode");
+    auto* field = window.findChild<QComboBox*>("solidField");
+    auto* play = window.findChild<QPushButton*>("playSolid");
+    auto* geometry = window.findChild<QComboBox*>("resultGeometry");
+    mode->setCurrentIndex(1);
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 2);
+    EXPECT_TRUE(window.findChild<QLabel*>("solidSummary")->text().contains(QStringLiteral("流量")));
+    play->click();
+    field->setCurrentIndex(2);
+    EXPECT_FALSE(play->isEnabled());
+    EXPECT_FALSE(play->isChecked());
+    auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
+    QApplication::processEvents();
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".speed.png"));
+    const auto speed = view->grabFramebuffer();
+    geometry->setCurrentIndex(1);
+    EXPECT_NE(speed, view->grabFramebuffer());
+    field->setCurrentIndex(3);
+    geometry->setCurrentIndex(0);
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".fluid-pressure.png"));
+    EXPECT_NE(speed, view->grabFramebuffer());
+    field->setCurrentIndex(1);
+    EXPECT_TRUE(play->isEnabled());
+    tabs->setCurrentIndex(1);
+    window.findChild<QDoubleSpinBox*>("viscosity")->setValue(0.5);
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+    mode->setCurrentIndex(0);
+    EXPECT_EQ(field->count(), 2);
+}
+
 TEST(Desktop, CompareHollowTube)
 {
     MainWindow window;
