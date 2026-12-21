@@ -49,6 +49,7 @@ private:
     void filterCells();
     void locateCell();
     void resetView();
+    void useFullRange();
     void applyReduction();
     void undoEdit();
     void redoEdit();

@@ -30,6 +30,7 @@
 #include <QTableWidget>
 #include <QToolBar>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <vtkActor.h>
@@ -47,6 +48,12 @@
 #include <vtkUnstructuredGrid.h>
 #include <vtkXMLUnstructuredGridWriter.h>
 #include <algorithm>
+
+// Let the surrounding scroll area handle the wheel without changing the edit interval.
+class IntervalSpinBox final : public QDoubleSpinBox
+{
+    void wheelEvent(QWheelEvent* event) override { event->ignore(); }
+};
 
 MainWindow::MainWindow()
 {
@@ -163,8 +170,10 @@ MainWindow::MainWindow()
 
     layout->addWidget(new QLabel(tr("<b>Local narrowing along Z</b>")));
     auto* form = new QFormLayout;
-    start = new QDoubleSpinBox;
-    end = new QDoubleSpinBox;
+    start = new IntervalSpinBox;
+    end = new IntervalSpinBox;
+    start->setObjectName("startZ");
+    end->setObjectName("endZ");
     for (auto* box : {start, end})
     {
         box->setDecimals(8);
@@ -190,6 +199,11 @@ MainWindow::MainWindow()
     limit->setSingleStep(0.01);
     form->addRow(tr("Start Z"), start);
     form->addRow(tr("End Z"), end);
+    auto* full = new QPushButton(tr("Use full Z range"));
+    full->setObjectName("fullRange");
+    form->addRow(full);
+    connect(full, &QPushButton::clicked, this, &MainWindow::useFullRange);
+    connect(editCage, &QAction::toggled, full, &QPushButton::setDisabled);
     form->addRow(detect, region);
     form->addRow(tr("Radius reduction"), reduction);
     form->addRow(tr("Minimum |scaled J|"), limit);
@@ -240,7 +254,12 @@ void MainWindow::createHollowTube()
     sample.volume = bio::makeHollowTube(radius->value(), thickness->value());
     sample.data = bio::makeGrid(sample.volume);
     if (installMesh(std::move(sample), tr("Hollow tube")))
+    {
         solid->configure(radius->value());
+        // Equal radii should have the same apparent width at either end.
+        renderer->GetActiveCamera()->ParallelProjectionOn();
+        resetView();
+    }
 }
 
 void MainWindow::changePage(int page)
@@ -330,7 +349,6 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 {
     if (!confirmReplacement())
         return false;
-    clearRegions();
     editCage->setChecked(false);
     history.clear();
 #ifdef BIOVASCULAR_BUILD_MFEM
@@ -347,9 +365,8 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     dock->setVisible(volume);
     save->setEnabled(volume);
     editCage->setEnabled(volume);
-    const auto* bounds = current.data->GetBounds();
-    start->setValue(bounds[4]);
-    end->setValue(bounds[5]);
+    useFullRange();
+    renderer->GetActiveCamera()->ParallelProjectionOff();
     refreshMesh(true);
     resetView();
     return true;
@@ -478,6 +495,14 @@ void MainWindow::resetView()
     renderer->GetActiveCamera()->SetViewUp(0, 0, 1);
     renderer->ResetCamera();
     renderWindow->Render();
+}
+
+void MainWindow::useFullRange()
+{
+    const auto* bounds = current.data->GetBounds();
+    start->setValue(bounds[4]);
+    end->setValue(bounds[5]);
+    clearRegions();
 }
 
 void MainWindow::applyReduction()
