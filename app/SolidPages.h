@@ -34,7 +34,7 @@ public:
 
 private:
     void updateMode();
-    bio::CoupledResult solveGeometry(const bio::MeshData& mesh);
+    bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference);
     void solve();
     void showField();
     void showFrame();

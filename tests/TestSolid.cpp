@@ -36,6 +36,21 @@ TEST(Flow, PoiseuilleAndCoupling)
     EXPECT_THROW(bio::solveStokes(tube, 2, 1, 0), std::invalid_argument);
 }
 
+TEST(Flow, MillimetreTubeInSI)
+{
+    auto tube = bio::makeHollowTube(1, 0.2);
+    for (auto& point : tube.points)
+        point *= 1e-3;
+    const double drop = 0.01 * 133.322387415;
+    const auto flow = bio::solveStokes(tube, 90 * 133.322387415, 89.99 * 133.322387415, 0.0035);
+    const double exact = std::numbers::pi * 1e-12 * drop / (8 * 0.0035 * 0.006);
+    EXPECT_NEAR(flow.inletFlow, exact, 0.05 * exact);
+    EXPECT_NEAR(flow.inletFlow, flow.outletFlow, 1e-6 * exact);
+    for (const auto& point : flow.lumen.points)
+        if (point.z() > 0.0059)
+            EXPECT_EQ(point.z(), 0.006);
+}
+
 TEST(Flow, TwoWay)
 {
     const auto tube = bio::makeHollowTube(1, 0.2);

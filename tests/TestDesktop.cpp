@@ -266,14 +266,27 @@ TEST(Desktop, TwoWayFlow)
     mode->setCurrentIndex(2);
     auto* field = window.findChild<QComboBox*>("solidField");
     ASSERT_EQ(field->count(), 5);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("young")->value(), 1.2);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("poisson")->value(), 0.45);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("traction")->value(), 90);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("outletPressure")->value(), 89.99);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("density")->value(), 1050);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("viscosity")->value(), 0.0035);
     const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
     QApplication::processEvents();
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".two-way.png"));
     window.findChild<QPushButton*>("runSolid")->click();
-    ASSERT_EQ(tabs->currentIndex(), 2);
+    ASSERT_EQ(tabs->currentIndex(), 2) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
     auto* summary = window.findChild<QLabel*>("solidSummary");
     EXPECT_TRUE(summary->text().contains(QStringLiteral("残差")));
+    EXPECT_TRUE(summary->text().contains("mL/min"));
+    EXPECT_TRUE(summary->text().contains("kPa"));
+    EXPECT_TRUE(summary->text().contains("mm"));
+    // Check the displayed mL/min scale, including the rigid-to-elastic change.
+    const auto flowRow = summary->text().section('\n', 4, 4);
+    EXPECT_NEAR(flowRow.section(")", 1).section(QStringLiteral("→"), 0, 0).toDouble(), 0.6415, 0.001);
+    EXPECT_NEAR(flowRow.section(QStringLiteral("→"), -1).toDouble(), 0.7700, 0.001);
     for (int index : {4, 2, 3, 1})
     {
         field->setCurrentIndex(index);

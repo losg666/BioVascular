@@ -129,6 +129,8 @@ MainWindow::MainWindow()
     thickness->setObjectName("wallThickness");
     radius->setRange(0.1, 5);
     thickness->setRange(0.01, 2);
+    radius->setSuffix(" mm");
+    thickness->setSuffix(" mm");
     radius->setValue(1);
     thickness->setValue(0.2);
     radius->setSingleStep(0.05);

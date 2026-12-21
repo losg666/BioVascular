@@ -452,17 +452,18 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Inputs are converted to SI units for solving.</source><translation>求解时自动换算为国际单位制。</translation></message>
     <message><source>Two-way Navier-Stokes</source><translation>双向流固耦合（Navier-Stokes）</translation></message>
     <message><source>Density</source><translation>流体密度</translation></message>
-    <message><source>Steady two-way coupling. Pressure and shear load the fixed-end wall. Use consistent units.</source><translation>稳态双向耦合，压力和剪切力共同加载管壁，两端固定。请使用一致单位。</translation></message>
+    <message><source>Steady two-way coupling. Pressure and shear load the fixed-end wall.</source><translation>稳态双向耦合，压力和剪切力共同加载管壁，两端固定。</translation></message>
     <message><source>Wall shear stress</source><translation>壁面剪切应力</translation></message>
     <message><source>Solving original geometry...</source><translation>正在求解初始几何…</translation></message>
     <message><source>Solving current geometry...</source><translation>正在求解当前几何…</translation></message>
     <message><source>
-Selected: rigid to coupled flow   %1 -&gt; %2
+Selected: rigid to coupled flow (mL/min)   %1 -&gt; %2
 Coupling steps %3   Residual %4
 Last Picard steps %5</source><translation>
-所选几何流量（刚壁 → 耦合）  %1 → %2
+刚壁 → 耦合 (mL/min)  %1 → %2
 耦合迭代 %3 次　残差 %4
 末轮 Picard 迭代 %5 次</translation></message>
     <message><source>Uniform pressure</source><translation>均布内压</translation></message>
@@ -470,12 +471,12 @@ Last Picard steps %5</source><translation>
     <message><source>Inlet pressure</source><translation>入口压力</translation></message>
     <message><source>Outlet pressure</source><translation>出口压力</translation></message>
     <message><source>Dynamic viscosity</source><translation>动力黏度</translation></message>
-    <message><source>Steady flow, no slip. Only pressure loads the wall. Both ends fixed. Viscosity in stress x time.</source><translation>稳态流动，内壁无滑移。管壁两端固定，仅传递流体压力。黏度单位为应力乘时间。</translation></message>
+    <message><source>Steady flow, no slip. Only pressure loads the wall. Both ends fixed.</source><translation>稳态流动，内壁无滑移。管壁两端固定，仅传递流体压力。</translation></message>
     <message><source>Flow speed (section)</source><translation>流速（纵剖面）</translation></message>
     <message><source>Fluid pressure</source><translation>流体压力</translation></message>
     <message><source>
-Flow rate   %1  -&gt;  %2</source><translation>
-流量　%1  →  %2</translation></message>
+Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
+流量 (mL/min)　%1  →  %2</translation></message>
     <message>
         <location filename="../app/SolidPages.cpp" line="+48"/>
         <source>Calculation</source>
@@ -585,11 +586,11 @@ Flow rate   %1  -&gt;  %2</source><translation>
     <message>
         <location line="+67"/>
         <source>Peak values     Original  -&gt;  Current
-Displacement   %1  -&gt;  %2
-von Mises         %3  -&gt;  %4</source>
+Displacement (mm)   %1  -&gt;  %2
+von Mises (kPa)   %3  -&gt;  %4</source>
         <translation>峰值对比     初始 → 当前
-最大位移     %1 → %2
-最大等效应力     %3 → %4</translation>
+最大位移 (mm)   %1 → %2
+最大等效应力 (kPa)   %3 → %4</translation>
     </message>
     <message>
         <location line="+5"/>

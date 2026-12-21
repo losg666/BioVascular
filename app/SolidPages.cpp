@@ -64,11 +64,13 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     young = new QDoubleSpinBox;
     young->setDecimals(3);
     young->setRange(0.001, 1e9);
+    young->setObjectName("young");
     young->setValue(1000);
     poisson = new QDoubleSpinBox;
     poisson->setDecimals(3);
     poisson->setRange(-0.99, 0.49);
     poisson->setSingleStep(0.01);
+    poisson->setObjectName("poisson");
     poisson->setValue(0.3);
     traction = new QDoubleSpinBox;
     traction->setObjectName("traction");
@@ -85,12 +87,16 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     outlet->setObjectName("outletPressure");
     outlet->setDecimals(3);
     outlet->setRange(0, 1e6);
-    outlet->setValue(1);
+    outlet->setValue(89.99);
+    outlet->setSingleStep(0.01);
+    outlet->setSuffix(" mmHg");
     viscosity = new QDoubleSpinBox;
     viscosity->setObjectName("viscosity");
     viscosity->setDecimals(6);
     viscosity->setRange(1e-6, 1e6);
-    viscosity->setValue(1);
+    viscosity->setValue(0.0035);
+    viscosity->setSingleStep(0.0001);
+    viscosity->setSuffix(QStringLiteral(" Pa\u00b7s"));
     outletLabel = new QLabel(tr("Outlet pressure"));
     viscosityLabel = new QLabel(tr("Dynamic viscosity"));
     inputs->addRow(outletLabel, outlet);
@@ -99,7 +105,8 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     density->setObjectName("density");
     density->setDecimals(6);
     density->setRange(1e-6, 1e6);
-    density->setValue(1);
+    density->setValue(1050);
+    density->setSuffix(QStringLiteral(" kg/m\u00b3"));
     densityLabel = new QLabel(tr("Density"));
     inputs->addRow(densityLabel, density);
     description = new QLabel;
@@ -110,6 +117,7 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     run->setObjectName("runSolid");
     panel->addWidget(run);
     message = new QLabel;
+    message->setObjectName("solveMessage");
     message->setWordWrap(true);
     panel->addWidget(message);
     panel->addStretch();
@@ -158,6 +166,11 @@ SolidPages::~SolidPages() = default;
 
 void SolidPages::configure(double innerRadius)
 {
+    if (isHollow() != (innerRadius > 0))
+    {
+        young->setValue(innerRadius > 0 ? 1.2 : 1000);
+        poisson->setValue(innerRadius > 0 ? 0.45 : 0.3);
+    }
     initialRadius = innerRadius;
     original = isHollow() ? source : bio::MeshData{};
     geometry->setVisible(isHollow());
@@ -167,7 +180,11 @@ void SolidPages::configure(double innerRadius)
     mode->setVisible(isHollow());
     mode->setCurrentIndex(0);
     traction->setRange(isHollow() ? 0 : -1e6, 1e6);
-    traction->setValue(isHollow() ? 2 : 10);
+    young->setSuffix(isHollow() ? " MPa" : "");
+    young->setSingleStep(isHollow() ? 0.1 : 1);
+    traction->setSuffix(isHollow() ? " mmHg" : "");
+    traction->setSingleStep(isHollow() ? 0.01 : 1);
+    traction->setValue(isHollow() ? 90 : 10);
     updateMode();
     tabs->setTabEnabled(Calculation, true);
 }
@@ -188,11 +205,11 @@ void SolidPages::updateMode()
     if (coupled)
     {
         loadLabel->setText(tr("Inlet pressure"));
-        description->setText(tr("Steady flow, no slip. Only pressure loads the wall. Both ends fixed. Viscosity in stress x time."));
+        description->setText(tr("Steady flow, no slip. Only pressure loads the wall. Both ends fixed."));
         field->addItems({tr("Flow speed (section)"), tr("Fluid pressure")});
         if (twoWay)
         {
-            description->setText(tr("Steady two-way coupling. Pressure and shear load the fixed-end wall. Use consistent units."));
+            description->setText(tr("Steady two-way coupling. Pressure and shear load the fixed-end wall."));
             field->addItem(tr("Wall shear stress"));
         }
         return;
@@ -214,7 +231,8 @@ void SolidPages::invalidate()
     originalFlow = {};
     mapper->SetInputData(nullptr);
     grid = nullptr;
-    message->setText(tr("Use the same stress unit for E and the applied load."));
+    message->setText(isHollow() ? tr("Inputs are converted to SI units for solving.")
+                                : tr("Use the same stress unit for E and the applied load."));
 }
 
 void SolidPages::displayResults(bool visible)
@@ -228,14 +246,58 @@ void SolidPages::displayResults(bool visible)
         legend->VisibilityOff();
 }
 
-bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh)
+// Keep the editable mesh in mm. The three hollow-tube models share one SI boundary.
+static bio::MeshData inMetres(bio::MeshData mesh)
 {
-    auto task = std::async(std::launch::async, bio::solveCoupledTube, mesh, original, initialRadius,
-                           young->value(), poisson->value(), traction->value(), outlet->value(),
-                           viscosity->value(), density->value());
-    while (task.wait_for(std::chrono::milliseconds(25)) != std::future_status::ready)
-        QCoreApplication::processEvents();
-    return task.get();
+    for (auto& point : mesh.points)
+        point *= 1e-3;
+    return mesh;
+}
+
+bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference)
+{
+    constexpr double pascalsPerMmHg = 133.322387415;
+    const double radius = initialRadius * 1e-3;
+    const double modulus = young->value() * 1e6;
+    const double inletPa = traction->value() * pascalsPerMmHg;
+    const double outletPa = outlet->value() * pascalsPerMmHg;
+    bio::CoupledResult solved;
+    if (mode->currentIndex() == 2)
+    {
+        auto task = std::async(std::launch::async, bio::solveCoupledTube, mesh, reference, radius,
+                               modulus, poisson->value(), inletPa, outletPa, viscosity->value(), density->value());
+        while (task.wait_for(std::chrono::milliseconds(25)) != std::future_status::ready)
+            QCoreApplication::processEvents();
+        solved = task.get();
+    }
+    else if (mode->currentIndex() == 1)
+    {
+        solved.flow = bio::solveStokes(mesh, inletPa, outletPa, viscosity->value());
+        solved.wall = bio::solveWallPressure(mesh, radius, modulus, poisson->value(),
+                                             solved.flow.wallPressure, reference);
+    }
+    else
+        solved.wall = bio::solvePressure(mesh, radius, modulus, poisson->value(), inletPa, &reference);
+
+    // Convert only after convergence so display units never enter the feedback loop.
+    for (auto& u : solved.wall.displacement)
+        u *= 1000;
+    for (auto& stress : solved.wall.vonMises)
+        stress /= 1000;
+    auto& fluid = solved.flow;
+    for (auto& point : fluid.lumen.points)
+        point *= 1000;
+    for (auto& v : fluid.velocity)
+        v *= 100;
+    for (auto& pressure : fluid.pressure)
+        pressure /= pascalsPerMmHg;
+    for (auto& pressure : fluid.wallPressure)
+        pressure /= pascalsPerMmHg;
+    constexpr double mlPerMinute = 60e6;
+    fluid.inletFlow *= mlPerMinute;
+    fluid.outletFlow *= mlPerMinute;
+    fluid.rigidFlow *= mlPerMinute;
+    return solved;
 }
 
 // Keep painting while the worker owns its input copies. The modal dialog
@@ -252,14 +314,16 @@ void SolidPages::solve()
     invalidate();
     try
     {
-        if (mode->currentIndex() == 2)
+        if (isHollow())
         {
             SolveProgress progress(tr("Solving original geometry..."), QString(), 0, 0, tabs);
             progress.setWindowModality(Qt::ApplicationModal);
             progress.setWindowFlag(Qt::WindowCloseButtonHint, false);
             progress.setCancelButton(nullptr);
-            progress.show();
-            auto first = solveGeometry(original);
+            if (mode->currentIndex() == 2)
+                progress.show();
+            const auto reference = inMetres(original);
+            auto first = solveGeometry(reference, reference);
             originalFlow = std::move(first.flow);
             baseline = std::move(first.wall);
             if (source.points == original.points)
@@ -270,33 +334,10 @@ void SolidPages::solve()
             else
             {
                 progress.setLabelText(tr("Solving current geometry..."));
-                auto current = solveGeometry(source);
+                auto current = solveGeometry(inMetres(source), reference);
                 flow = std::move(current.flow);
                 result = std::move(current.wall);
             }
-        }
-        else if (mode->currentIndex() == 1)
-        {
-            originalFlow = bio::solveStokes(original, traction->value(), outlet->value(), viscosity->value());
-            baseline = bio::solveWallPressure(original, initialRadius, young->value(), poisson->value(),
-                                               originalFlow.wallPressure, original);
-            if (source.points == original.points)
-            {
-                flow = originalFlow;
-                result = baseline;
-            }
-            else
-            {
-                flow = bio::solveStokes(source, traction->value(), outlet->value(), viscosity->value());
-                result = bio::solveWallPressure(source, initialRadius, young->value(), poisson->value(),
-                                                flow.wallPressure, original);
-            }
-        }
-        else if (isHollow())
-        {
-            baseline = bio::solvePressure(original, initialRadius, young->value(), poisson->value(), traction->value());
-            result = source.points == original.points ? baseline :
-                bio::solvePressure(source, initialRadius, young->value(), poisson->value(), traction->value(), &original);
         }
         else
             result = bio::solveTension(source, young->value(), poisson->value(), traction->value(),
@@ -402,13 +443,13 @@ void SolidPages::showField()
     if (isHollow())
     {
         const auto before = baseline.peaks();
-        summary->setText(tr("Peak values     Original  ->  Current\nDisplacement   %1  ->  %2\nvon Mises         %3  ->  %4")
+        summary->setText(tr("Peak values     Original  ->  Current\nDisplacement (mm)   %1  ->  %2\nvon Mises (kPa)   %3  ->  %4")
             .arg(before[0]).arg(peak[0]).arg(before[1]).arg(peak[1]));
         if (!flow.velocity.empty())
-            summary->setText(summary->text() + tr("\nFlow rate   %1  ->  %2")
+            summary->setText(summary->text() + tr("\nFlow rate (mL/min)   %1  ->  %2")
                 .arg(originalFlow.inletFlow).arg(flow.inletFlow));
         if (selected.iterations)
-            summary->setText(summary->text() + tr("\nSelected: rigid to coupled flow   %1 -> %2\nCoupling steps %3   Residual %4\nLast Picard steps %5")
+            summary->setText(summary->text() + tr("\nSelected: rigid to coupled flow (mL/min)   %1 -> %2\nCoupling steps %3   Residual %4\nLast Picard steps %5")
                 .arg(selected.rigidFlow).arg(selected.inletFlow).arg(selected.iterations)
                 .arg(selected.residual, 0, 'g', 3).arg(selected.picardIterations));
         if (!fluid)
@@ -449,7 +490,13 @@ void SolidPages::showField()
     mapper->SetScalarMode(stress ? VTK_SCALAR_MODE_USE_CELL_DATA : VTK_SCALAR_MODE_USE_POINT_DATA);
     mapper->UseLookupTableScalarRangeOn();
     mapper->ScalarVisibilityOn();
-    legend->SetTitle(fluid ? (shear ? "WSS" : speed ? "|v|" : "p") : (stress ? "von Mises" : "|u|"));
+    legend->SetLabelFormat(field->currentIndex() == 3 ? "%.4f" : "%.3g");
+    if (fluid)
+        legend->SetTitle(shear ? "WSS (Pa)" : speed ? "|v| (cm/s)" : "p (mmHg)");
+    else if (isHollow())
+        legend->SetTitle(stress ? "VM (kPa)" : "|u| (mm)");
+    else
+        legend->SetTitle(stress ? "von Mises" : "|u|");
     legend->SetLookupTable(colors);
     legend->SetVisibility(maximum > 0);
     showFrame();

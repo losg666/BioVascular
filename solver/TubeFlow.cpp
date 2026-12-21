@@ -28,6 +28,10 @@ MeshData makeLumen(const MeshData& wall)
         for (std::size_t i = 0; i < tubeSectors; ++i)
             center += wall.points[start + 3*i];
         center /= tubeSectors;
+        // The fixed caps must remain exactly coplanar for boundary tagging.
+        // Averaging e.g. 0.006 m can shift the centre by a few ulps.
+        if (k == 0 || k == tubeLayers)
+            center.z() = wall.points[start].z();
         mesh.points.push_back(center);
         for (std::size_t r = 1; r <= rings; ++r)
             for (std::size_t i = 0; i < tubeSectors; ++i)
@@ -100,7 +104,15 @@ FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, 
         throw std::invalid_argument("Invalid flow parameters");
     FlowResult result;
     result.lumen = makeLumen(wall);
-    auto mesh = makeTubeMesh(result.lumen);
+    // Scale the linear system by the inlet radius so velocity and pressure
+    // blocks remain comparable even for millimetre vessels expressed in metres.
+    const double length = (result.lumen.points[stride-tubeSectors] - result.lumen.points[0]).norm();
+    if (!(length > 0) || !std::isfinite(length))
+        throw std::invalid_argument("Invalid flow parameters");
+    auto scaled = result.lumen;
+    for (auto& point : scaled.points)
+        point /= length;
+    auto mesh = makeTubeMesh(scaled);
     mfem::H1_FECollection linear(1, 3);
     mfem::FiniteElementSpace v(&mesh, &linear, 3), p(&mesh, &linear);
     mfem::Array<int> fixed(3), entry(3), essential, marker;
@@ -160,7 +172,7 @@ FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, 
 
     // Picard linearization in scaled variables. Freeze the advecting P1 field
     // and retain the Stokes pressure stabilization. Convection breaks symmetry.
-    const double inertia = density * (inlet-outlet) / (viscosity*viscosity);
+    const double inertia = density * (inlet-outlet) * length * length / (viscosity*viscosity);
     if (inertia != 0)
     {
         const int n = mesh.GetNV();
@@ -207,7 +219,7 @@ FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, 
     for (int i = 0; i < mesh.GetNV(); ++i)
     {
         for (int d = 0; d < 3; ++d)
-            result.velocity[i][d] = solution.GetBlock(0)[v.DofToVDof(i,d)] * (inlet-outlet)/viscosity;
+            result.velocity[i][d] = solution.GetBlock(0)[v.DofToVDof(i,d)] * (inlet-outlet)*length/viscosity;
         result.pressure[i] = outlet + (inlet-outlet)*solution.GetBlock(1)[i];
     }
     result.wallPressure.resize(wall.points.size());
