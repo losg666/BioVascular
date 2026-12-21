@@ -91,6 +91,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
         target_sources(BioVascularUI PRIVATE app/SolidPages.cpp app/SolidPages.h)
         target_compile_definitions(BioVascularUI PUBLIC BIOVASCULAR_BUILD_MFEM)
         target_link_libraries(BioVascularUI PRIVATE BioVascularSolid)
+        target_link_libraries(BioVascular PRIVATE mfem)
         get_target_property(mfem_type mfem TYPE)
         if(WIN32 AND mfem_type STREQUAL "SHARED_LIBRARY")
             add_custom_command(TARGET BioVascular POST_BUILD COMMAND ${CMAKE_COMMAND} -E
