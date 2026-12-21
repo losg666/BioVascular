@@ -50,7 +50,7 @@ MeshData makeHollowTube(double innerRadius, double thickness)
     if (!(innerRadius > 0 && thickness > 0) || !std::isfinite(innerRadius + thickness))
         throw std::invalid_argument("Expected positive finite radius and wall thickness");
 
-    constexpr std::size_t sectors = 24, layers = 16, stride = sectors * 3;
+    constexpr std::size_t sectors = tubeSectors, layers = tubeLayers, stride = sectors * 3;
     MeshData mesh;
     for (std::size_t k = 0; k <= layers; ++k)
     {

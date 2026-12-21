@@ -70,7 +70,9 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
 }
 
 static ElasticResult solveTube(const MeshData& source, double young, double poisson, double traction,
-                               TubeBoundary clamp, double innerRadius, const MeshData* reference)
+                               TubeBoundary clamp, double innerRadius, const MeshData* reference,
+                               const std::vector<double>* nodalPressure = nullptr,
+                               const std::vector<Eigen::Vector3d>* shear = nullptr)
 {
     if (clamp != Inlet && clamp != Outlet)
         throw std::invalid_argument("Clamp one end of the tube");
@@ -89,13 +91,29 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
     load[2] = clamp == Inlet ? traction : -traction;
     mfem::VectorConstantCoefficient force(load);
     mfem::ConstantCoefficient pressure(traction);
+    mfem::FiniteElementSpace scalar(&mesh, &basis);
+    mfem::GridFunction values(&scalar);
+    mfem::GridFunctionCoefficient distributed(&values);
+    if (nodalPressure)
+        for (int i = 0; i < mesh.GetNV(); ++i)
+            values[i] = nodalPressure->at(i);
+    mfem::GridFunction shearValues(&space);
+    mfem::VectorGridFunctionCoefficient shearLoad(&shearValues);
     mfem::LinearForm rhs(&space);
     if (innerRadius > 0)
     {
         fixed[Inlet - 1] = fixed[Outlet - 1] = 1;
         loaded[InnerWall - 1] = 1;
         // The solid's outward normal points into the lumen. Pressure acts against it.
-        rhs.AddBoundaryIntegrator(new mfem::VectorBoundaryFluxLFIntegrator(pressure, -1.0), loaded);
+        mfem::Coefficient& loadPressure = nodalPressure ? static_cast<mfem::Coefficient&>(distributed) : pressure;
+        rhs.AddBoundaryIntegrator(new mfem::VectorBoundaryFluxLFIntegrator(loadPressure, -1.0), loaded);
+        if (shear)
+        {
+            for (int i = 0; i < mesh.GetNV(); ++i)
+                for (int d = 0; d < 3; ++d)
+                    shearValues[space.DofToVDof(i,d)] = shear->at(i)[d];
+            rhs.AddBoundaryIntegrator(new mfem::VectorBoundaryLFIntegrator(shearLoad), loaded);
+        }
     }
     else
     {
@@ -156,6 +174,16 @@ ElasticResult solveTension(const MeshData& source, double young, double poisson,
                            TubeBoundary clamp)
 {
     return solveTube(source, young, poisson, traction, clamp, 0, nullptr);
+}
+
+ElasticResult solveWallPressure(const MeshData& source, double innerRadius, double young, double poisson,
+                                const std::vector<double>& nodalPressure, const MeshData& reference,
+                                const std::vector<Eigen::Vector3d>& shear)
+{
+    if (!(innerRadius > 0) || nodalPressure.size() != source.points.size())
+        throw std::invalid_argument("Invalid wall pressure field");
+    return solveTube(source, young, poisson, 0, Inlet, innerRadius, &reference, &nodalPressure,
+                     shear.empty() ? nullptr : &shear);
 }
 
 ElasticResult solvePressure(const MeshData& source, double innerRadius, double young,

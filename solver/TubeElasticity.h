@@ -18,6 +18,9 @@ struct ElasticResult
 
 ElasticResult solveTension(const MeshData& source, double young, double poisson, double traction,
                            TubeBoundary clamp = Inlet);
+ElasticResult solveWallPressure(const MeshData& source, double innerRadius, double young, double poisson,
+                                const std::vector<double>& nodalPressure, const MeshData& reference,
+                                const std::vector<Eigen::Vector3d>& shear = {});
 ElasticResult solvePressure(const MeshData& source, double innerRadius, double young,
                             double poisson, double pressure, const MeshData* reference = nullptr);
 }

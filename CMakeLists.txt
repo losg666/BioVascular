@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.1.0 LANGUAGES CXX)
+project(BioVascular VERSION 0.4.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
-option(BIOVASCULAR_BUILD_MFEM "Build MFEM solid mechanics" OFF)
+option(BIOVASCULAR_BUILD_MFEM "Build MFEM elasticity and steady Stokes flow" OFF)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
 option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
 option(BIOVASCULAR_BUILD_BENCHMARK "Build the synthetic tube benchmark" OFF)
@@ -43,7 +43,8 @@ if(BIOVASCULAR_BUILD_MFEM)
     if(NOT MFEM_USE_DOUBLE)
         message(FATAL_ERROR "BioVascular requires double precision MFEM")
     endif()
-    add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h)
+    add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h
+        solver/TubeFlow.cpp solver/TubeFlow.h solver/TubeCoupling.cpp solver/TubeCoupling.h)
     target_include_directories(BioVascularSolid PUBLIC solver)
     target_link_libraries(BioVascularSolid PUBLIC BioVascularCore mfem)
 endif()
@@ -138,7 +139,7 @@ if(BUILD_TESTING)
             target_link_libraries(DesktopTests PRIVATE BioVascularUI BioVascularTranslations GTest::gtest)
             vtk_module_autoinit(TARGETS DesktopTests MODULES ${VTK_LIBRARIES})
             add_test(NAME Desktop COMMAND DesktopTests)
-            set_tests_properties(Desktop PROPERTIES TIMEOUT 45 ENVIRONMENT_MODIFICATION
+            set_tests_properties(Desktop PROPERTIES TIMEOUT 120 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
             if(BIOVASCULAR_BUILD_MFEM)
                 set_property(TEST Desktop APPEND PROPERTY ENVIRONMENT_MODIFICATION

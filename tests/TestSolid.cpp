@@ -1,8 +1,66 @@
 #include "TubeElasticity.h"
+#include "TubeFlow.h"
+#include "TubeCoupling.h"
+#include <numbers>
 #include <mfem.hpp>
 #include "TubeSample.h"
 #include "TubeMorph.h"
 #include <gtest/gtest.h>
+
+TEST(Flow, PoiseuilleAndCoupling)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    const auto flow = bio::solveStokes(tube, 2, 1, 0.5);
+    const double exact = std::numbers::pi / 24;
+    std::cout << "Q_in=" << flow.inletFlow << " Q_out=" << flow.outletFlow
+              << " exact=" << exact << " center=" << flow.velocity[0].z() << '\n';
+    EXPECT_NEAR(flow.inletFlow, exact, 0.05*exact);
+    EXPECT_NEAR(flow.outletFlow, flow.inletFlow, 1e-7);
+    const auto middle = flow.velocity.size() / (bio::tubeLayers + 1) * (bio::tubeLayers / 2);
+    EXPECT_NEAR(flow.velocity[middle].z(), 1.0/12, 0.006);
+    for (std::size_t i = 0; i < flow.velocity.size(); ++i)
+        if (flow.lumen.points[i].head<2>().norm() > 0.999)
+            EXPECT_LT(flow.velocity[i].norm(), 1e-10);
+    for (std::size_t i = 0; i < tube.points.size(); i += 3)
+        EXPECT_NEAR(flow.wallPressure[i], 2-tube.points[i].z()/6, 0.05);
+    const auto coupled = bio::solveWallPressure(tube, 1, 1000, 0.3, flow.wallPressure, tube);
+    EXPECT_GT(coupled.displacement[3*bio::tubeSectors*4].norm(), coupled.displacement[3*bio::tubeSectors*12].norm());
+
+    bio::MeshData narrowed;
+    ASSERT_EQ(bio::narrowTube(tube, {0, 6, 0.25, 0}, narrowed), "");
+    const auto reduced = bio::solveStokes(narrowed, 2, 1, 0.5);
+    std::cout << "Narrowed Q=" << reduced.inletFlow << '\n';
+    EXPECT_GT(reduced.inletFlow, 0);
+    EXPECT_LT(reduced.inletFlow, flow.inletFlow);
+    EXPECT_NEAR(reduced.outletFlow, reduced.inletFlow, 1e-7);
+    EXPECT_THROW(bio::solveStokes(tube, 2, 1, 0), std::invalid_argument);
+}
+
+TEST(Flow, TwoWay)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    const auto rigid = bio::solveCoupledTube(tube, tube, 1, 1e9, 0.3, 2, 1, 1, 1);
+    EXPECT_EQ(rigid.flow.iterations, 1);
+    EXPECT_NEAR(rigid.flow.inletFlow, std::numbers::pi/48, 0.003);
+    EXPECT_NEAR(rigid.flow.wallShear[8*72].z(), 1.0/12, 0.025);
+    EXPECT_GT(rigid.flow.picardIterations, 0);
+    bio::MeshData narrow;
+    ASSERT_EQ(bio::narrowTube(tube, {0, 6, 0.25, 0}, narrow), "");
+    const auto result = bio::solveCoupledTube(narrow, tube, 1, 1000, 0.3, 2, 1, 1, 1);
+    const auto& f = result.flow;
+    std::cout << "Rigid Q=" << f.rigidFlow << " coupled Q=" << f.inletFlow << " outlet=" << f.outletFlow
+              << " steps=" << f.iterations << " residual=" << f.residual << " Picard=" << f.picardIterations << '\n';
+    EXPECT_GT(f.inletFlow, f.rigidFlow);
+    EXPECT_NEAR(f.inletFlow, f.outletFlow, 1e-7);
+    EXPECT_GT(f.iterations, 1);
+    EXPECT_LT(f.residual, 1e-5);
+    EXPECT_LT((f.lumen.points[9*97-24] - narrow.points[8*72] - result.wall.displacement[8*72]).norm(), 1e-5);
+    const auto stokes = bio::solveStokes(narrow, 2, 1, 1);
+    const auto inertial = bio::solveNavierStokes(narrow, 2, 1, 1, 10);
+    EXPECT_GT(std::abs(stokes.wallPressure[8*72] - inertial.wallPressure[8*72]), 1e-6);
+    const auto pressureOnly = bio::solveWallPressure(narrow, 1, 1000, 0.3, f.wallPressure, tube);
+    EXPECT_GT(result.wall.displacement[8*72].z(), pressureOnly.displacement[8*72].z());
+}
 
 TEST(Solid, HollowTubePressure)
 {
@@ -19,6 +77,11 @@ TEST(Solid, HollowTubePressure)
         ASSERT_GT(bio::signedVolume(tube.tetrahedron(i)), 0);
 
     const auto a = bio::solvePressure(tube, 1, 1000, 0.3, 2);
+    const auto uniform = bio::solveStokes(tube, 2, 2, 1);
+    EXPECT_EQ(uniform.inletFlow, 0);
+    const auto same = bio::solveWallPressure(tube, 1, 1000, 0.3, uniform.wallPressure, tube);
+    EXPECT_NEAR(same.peaks()[0], a.peaks()[0], 1e-10);
+    EXPECT_NEAR(same.peaks()[1], a.peaks()[1], 1e-8);
     const auto b = bio::solvePressure(tube, 1, 1000, 0.3, 4);
     for (std::size_t i = 0; i < tube.points.size(); ++i)
     {
