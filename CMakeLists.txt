@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.4.0 LANGUAGES CXX)
+project(BioVascular VERSION 0.5.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
-option(BIOVASCULAR_BUILD_MFEM "Build MFEM elasticity and steady Stokes flow" OFF)
+option(BIOVASCULAR_BUILD_MFEM "Build MFEM elasticity, flow and electromagnetics" OFF)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
 option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
 option(BIOVASCULAR_BUILD_BENCHMARK "Build the synthetic tube benchmark" OFF)
@@ -44,7 +44,8 @@ if(BIOVASCULAR_BUILD_MFEM)
         message(FATAL_ERROR "BioVascular requires double precision MFEM")
     endif()
     add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h
-        solver/TubeFlow.cpp solver/TubeFlow.h solver/TubeCoupling.cpp solver/TubeCoupling.h)
+        solver/TubeFlow.cpp solver/TubeFlow.h solver/TubeCoupling.cpp solver/TubeCoupling.h
+        solver/TubeElectromagnetics.cpp solver/TubeElectromagnetics.h)
     target_include_directories(BioVascularSolid PUBLIC solver)
     target_link_libraries(BioVascularSolid PUBLIC BioVascularCore mfem)
 endif()

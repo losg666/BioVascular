@@ -1,11 +1,51 @@
 #include "TubeElasticity.h"
 #include "TubeFlow.h"
+#include "TubeElectromagnetics.h"
 #include "TubeCoupling.h"
 #include <numbers>
 #include <mfem.hpp>
 #include "TubeSample.h"
 #include "TubeMorph.h"
 #include <gtest/gtest.h>
+
+TEST(Electromagnetics, InsulatedPlugFlow)
+{
+    auto tube = bio::makeTubeSample(4);
+    for (auto& point : tube.points)
+        point *= 1e-3;
+    std::vector<Eigen::Vector3d> velocity(tube.points.size(), {0, 0, 0.1});
+    const auto result = bio::solveElectromagnetics(tube, velocity, {3, 0, 0}, 0.7);
+    for (std::size_t i = 0; i < tube.points.size(); ++i)
+        EXPECT_NEAR(result.potential[i], 0.3 * tube.points[i].y(), 1e-12);
+    for (std::size_t i = 0; i < tube.cells.size(); ++i)
+    {
+        EXPECT_NEAR(result.electricField[i].y(), -0.3, 1e-9);
+        EXPECT_LT(result.currentDensity[i].norm(), 1e-9);
+    }
+    EXPECT_LT(result.joulePower, 1e-26);
+    const auto parallel = bio::solveElectromagnetics(tube, velocity, {0,0,3}, 0.7);
+    EXPECT_EQ(parallel.joulePower, 0);
+    EXPECT_THROW(bio::solveElectromagnetics(tube, velocity, {1,0,0}, 0), std::invalid_argument);
+}
+
+TEST(Electromagnetics, FieldReversalAndHeating)
+{
+    const auto tube = bio::makeTubeSample(4);
+    std::vector<Eigen::Vector3d> velocity;
+    for (const auto& x : tube.points)
+        velocity.emplace_back(0, 0, 1 - x.head<2>().squaredNorm());
+    const auto forward = bio::solveElectromagnetics(tube, velocity, {3,0,0}, 0.7);
+    const auto reverse = bio::solveElectromagnetics(tube, velocity, {-3,0,0}, 0.7);
+    const auto twice = bio::solveElectromagnetics(tube, velocity, {3,0,0}, 1.4);
+    EXPECT_GT(forward.joulePower, 0);
+    EXPECT_NEAR(twice.joulePower, 2*forward.joulePower, 1e-10);
+    for (std::size_t i = 0; i < tube.cells.size(); ++i)
+    {
+        EXPECT_LT((forward.currentDensity[i]+reverse.currentDensity[i]).norm(), 1e-10);
+        EXPECT_LT((forward.lorentzForce[i]-reverse.lorentzForce[i]).norm(), 1e-10);
+        EXPECT_LT((twice.lorentzForce[i]-2*forward.lorentzForce[i]).norm(), 1e-10);
+    }
+}
 
 TEST(Flow, PoiseuilleAndCoupling)
 {
