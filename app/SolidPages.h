@@ -1,7 +1,7 @@
 #pragma once
 #include "QtCompat.h"
 #include <QCoreApplication>
-#include "TubeElasticity.h"
+#include "TubeElectromagnetics.h"
 #include "TubeCoupling.h"
 #include <QObject>
 
@@ -36,6 +36,8 @@ private:
     void updateMode();
     bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference);
     void solve();
+    void clearElectric();
+    void solveElectric();
     void showField();
     void showFrame();
     void animate(bool playing);
@@ -47,6 +49,10 @@ private:
     bio::MeshData original;
     bio::ElasticResult baseline;
     bio::FlowResult flow, originalFlow;
+    bio::ElectromagneticResult electric, originalElectric;
+    QWidget* electricPanel;
+    QDoubleSpinBox *conductivity, *bx, *by, *bz;
+    QLabel* electricMessage;
     QComboBox* mode;
     QDoubleSpinBox *outlet, *viscosity, *density;
     QLabel *outletLabel, *viscosityLabel, *densityLabel;

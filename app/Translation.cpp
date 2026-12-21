@@ -39,6 +39,8 @@ QString translatedError(const std::string& error)
         QT_TRANSLATE_NOOP("MeshError", "Wall iteration did not converge"),
         QT_TRANSLATE_NOOP("MeshError", "Navier-Stokes linear solve did not converge"),
         QT_TRANSLATE_NOOP("MeshError", "Picard iteration did not converge"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid electromagnetic inputs"),
+        QT_TRANSLATE_NOOP("MeshError", "Electric potential solve did not converge"),
         QT_TRANSLATE_NOOP("MeshError", "Empty tetrahedral mesh"),
         QT_TRANSLATE_NOOP("MeshError", "Expected a VTU, VTP or STL file"),
         QT_TRANSLATE_NOOP("MeshError", "Expected a linear tetrahedron at cell %1"),

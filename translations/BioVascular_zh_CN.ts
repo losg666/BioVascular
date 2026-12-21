@@ -273,6 +273,8 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>Invalid electromagnetic inputs</source><translation>电导率或电磁场输入无效。</translation></message>
+    <message><source>Electric potential solve did not converge</source><translation>电势求解未收敛。</translation></message>
     <message><source>Wall iteration did not converge</source><translation>管壁迭代未收敛，请检查材料参数及压力。</translation></message>
     <message><source>Navier-Stokes linear solve did not converge</source><translation>Navier-Stokes 线性求解未收敛，请检查压差及黏度。</translation></message>
     <message><source>Picard iteration did not converge</source><translation>Picard 迭代未收敛，请检查压差、密度及黏度。</translation></message>
@@ -452,6 +454,17 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Electromagnetics (fixed flow)</source><translation>电磁计算（复用血流结果）</translation></message>
+    <message><source>Conductivity</source><translation>血液电导率</translation></message>
+    <message><source>B (T)  X / Y / Z</source><translation>磁场 (T)  X / Y / Z</translation></message>
+    <message><source>Solve electric potential</source><translation>计算电磁场</translation></message>
+    <message><source>Insulated wall and ends. Inlet centre = 0 V.</source><translation>管壁及两端绝缘，入口中心电势为 0 V。</translation></message>
+    <message><source>Potential (uV)</source><translation>电势 (μV)</translation></message>
+    <message><source>Electric field (V/m)</source><translation>电场强度 (V/m)</translation></message>
+    <message><source>Current density (A/m2)</source><translation>电流密度 (A/m²)</translation></message>
+    <message><source>Lorentz force density (N/m3)</source><translation>洛伦兹力密度 (N/m³)</translation></message>
+    <message><source>Joule heating (W/m3)</source><translation>焦耳热功率密度 (W/m³)</translation></message>
+    <message><source>Potential span %1 uV   Joule power %2 W</source><translation>电势极差 %1 μV　总焦耳功率 %2 W</translation></message>
     <message><source>Inputs are converted to SI units for solving.</source><translation>求解时自动换算为国际单位制。</translation></message>
     <message><source>Two-way Navier-Stokes</source><translation>双向流固耦合（Navier-Stokes）</translation></message>
     <message><source>Density</source><translation>流体密度</translation></message>

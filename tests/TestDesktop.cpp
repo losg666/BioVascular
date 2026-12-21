@@ -294,6 +294,11 @@ TEST(Desktop, TwoWayFlow)
         if (!capture.isEmpty())
             EXPECT_TRUE(window.grab().save(capture + ".field" + QString::number(index) + ".png"));
     }
+    window.findChild<QPushButton*>("solveElectric")->click();
+    ASSERT_EQ(field->count(), 10);
+    EXPECT_EQ(field->currentIndex(), 5);
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".two-way-electric.png"));
     window.findChild<QComboBox*>("resultGeometry")->setCurrentIndex(1);
     tabs->setCurrentIndex(1);
     window.findChild<QDoubleSpinBox*>("density")->setValue(2);
@@ -334,6 +339,39 @@ TEST(Desktop, CoupledFlow)
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".fluid-pressure.png"));
     EXPECT_NE(speed, view->grabFramebuffer());
+    auto* compute = window.findChild<QPushButton*>("solveElectric");
+    auto* magneticX = window.findChild<QDoubleSpinBox*>("magneticX");
+    auto* electric = window.findChild<QLabel*>("electricSummary");
+    ASSERT_TRUE(compute->isVisible());
+    EXPECT_GT(view->width(), window.width()/3);
+    EXPECT_DOUBLE_EQ(magneticX->value(), 3);
+    const auto flowSummary = window.findChild<QLabel*>("solidSummary")->text();
+    compute->click();
+    ASSERT_EQ(field->count(), 9) << electric->text().toStdString();
+    const auto narrowed = electric->text();
+    EXPECT_TRUE(narrowed.contains(QStringLiteral("μV")));
+    geometry->setCurrentIndex(1);
+    EXPECT_NE(electric->text(), narrowed);
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".em-original.png"));
+    geometry->setCurrentIndex(0);
+    for (int index = 4; index < 9; ++index)
+    {
+        field->setCurrentIndex(index);
+        QApplication::processEvents();
+        EXPECT_FALSE(play->isEnabled());
+        if (!capture.isEmpty())
+            EXPECT_TRUE(window.grab().save(capture + ".em" + QString::number(index) + ".png"));
+    }
+    magneticX->setValue(-3);
+    EXPECT_EQ(field->count(), 4);
+    compute->click();
+    EXPECT_EQ(electric->text(), narrowed);
+    magneticX->setValue(0);
+    EXPECT_EQ(field->count(), 4);
+    compute->click();
+    EXPECT_TRUE(electric->text().contains("0 W"));
+    EXPECT_EQ(window.findChild<QLabel*>("solidSummary")->text(), flowSummary);
     field->setCurrentIndex(1);
     EXPECT_TRUE(play->isEnabled());
     tabs->setCurrentIndex(1);

@@ -9,6 +9,8 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QProgressDialog>
@@ -150,6 +152,48 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     play->setObjectName("playSolid");
     play->setCheckable(true);
     panel->addWidget(play);
+
+    electricPanel = new QGroupBox(tr("Electromagnetics (fixed flow)"));
+    electricPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto* settings = new QFormLayout(electricPanel);
+    conductivity = new QDoubleSpinBox;
+    conductivity->setObjectName("conductivity");
+    conductivity->setDecimals(4);
+    conductivity->setRange(0.0001, 1000);
+    conductivity->setSingleStep(0.1);
+    conductivity->setValue(0.7);
+    conductivity->setSuffix(" S/m");
+    settings->addRow(tr("Conductivity"), conductivity);
+    auto* magnetic = new QHBoxLayout;
+    bx = new QDoubleSpinBox;
+    by = new QDoubleSpinBox;
+    bz = new QDoubleSpinBox;
+    bx->setObjectName("magneticX");
+    by->setObjectName("magneticY");
+    bz->setObjectName("magneticZ");
+    for (auto* component : {bx, by, bz})
+    {
+        component->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        component->setMinimumWidth(100);
+        component->setRange(-100, 100);
+        component->setDecimals(3);
+        component->setSingleStep(0.5);
+        magnetic->addWidget(component);
+    }
+    bx->setValue(3);
+    settings->addRow(tr("B (T)  X / Y / Z"), magnetic);
+    auto* compute = new QPushButton(tr("Solve electric potential"));
+    compute->setObjectName("solveElectric");
+    settings->addRow(compute);
+    electricMessage = new QLabel;
+    electricMessage->setObjectName("electricSummary");
+    electricMessage->setWordWrap(true);
+    settings->addRow(electricMessage);
+    electricPanel->hide();
+    panel->addWidget(electricPanel);
+    connect(compute, &QPushButton::clicked, this, &SolidPages::solveElectric);
+    for (auto* input : {conductivity, bx, by, bz})
+        connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::clearElectric);
     panel->addStretch();
     connect(run, &QPushButton::clicked, this, &SolidPages::solve);
     connect(play, &QPushButton::toggled, this, &SolidPages::animate);
@@ -229,6 +273,7 @@ void SolidPages::invalidate()
     baseline = {};
     flow = {};
     originalFlow = {};
+    clearElectric();
     mapper->SetInputData(nullptr);
     grid = nullptr;
     message->setText(isHollow() ? tr("Inputs are converted to SI units for solving.")
@@ -349,8 +394,66 @@ void SolidPages::solve()
         return;
     }
 
+    electricPanel->setVisible(!flow.velocity.empty());
     tabs->setTabEnabled(Results, true);
     tabs->setCurrentIndex(Results);
+}
+
+enum ElectricFieldId { Potential = 1, Electric, Current, Lorentz, Heat };
+
+void SolidPages::clearElectric()
+{
+    if (field->currentData().isValid())
+        field->setCurrentIndex(2);
+    while (field->count() && field->itemData(field->count()-1).isValid())
+        field->removeItem(field->count()-1);
+    electric = {};
+    originalElectric = {};
+    electricMessage->setText(tr("Insulated wall and ends. Inlet centre = 0 V."));
+}
+
+static bio::ElectromagneticResult electricForFlow(const bio::FlowResult& displayed,
+                                                 const Eigen::Vector3d& magnetic, double sigma)
+{
+    // The results page stores mesh coordinates in mm and velocities in cm/s.
+    auto velocity = displayed.velocity;
+    for (auto& v : velocity)
+        v *= 0.01;
+    return bio::solveElectromagnetics(inMetres(displayed.lumen), velocity, magnetic, sigma);
+}
+
+void SolidPages::solveElectric()
+{
+    clearElectric();
+    const Eigen::Vector3d magnetic(bx->value(), by->value(), bz->value());
+    try
+    {
+        originalElectric = electricForFlow(originalFlow, magnetic, conductivity->value());
+        electric = source.points == original.points ? originalElectric :
+                   electricForFlow(flow, magnetic, conductivity->value());
+    }
+    catch (const std::exception& error)
+    {
+        electricMessage->setText(translatedError(error.what()));
+        return;
+    }
+    field->addItem(tr("Potential (uV)"), Potential);
+    field->addItem(tr("Electric field (V/m)"), Electric);
+    field->addItem(tr("Current density (A/m2)"), Current);
+    field->addItem(tr("Lorentz force density (N/m3)"), Lorentz);
+    field->addItem(tr("Joule heating (W/m3)"), Heat);
+    field->setCurrentIndex(field->findData(Potential));
+}
+
+static double cellValue(const bio::ElectromagneticResult& em, int id, std::size_t i)
+{
+    switch (id)
+    {
+    case Electric: return em.electricField[i].norm();
+    case Current: return em.currentDensity[i].norm();
+    case Lorentz: return em.lorentzForce[i].norm();
+    default: return em.jouleDensity[i];
+    }
 }
 
 void SolidPages::showField()
@@ -362,8 +465,13 @@ void SolidPages::showField()
     const auto& active = initial ? baseline : result;
     const bool fluid = field->currentIndex() >= 2;
     const bool speed = field->currentIndex() == 2;
-    const bool shear = field->currentIndex() == 4;
+    const int emId = field->currentData().toInt();
+    const bool shear = !emId && field->currentIndex() == 4;
+    const bool emCells = emId >= Electric;
+    const auto& em = initial ? originalElectric : electric;
     const auto& selected = initial ? originalFlow : flow;
+    play->setVisible(!fluid);
+    scale->setVisible(!fluid);
     play->setEnabled(!fluid);
     scale->setEnabled(!fluid);
     vtkNew<vtkDoubleArray> data;
@@ -395,7 +503,13 @@ void SolidPages::showField()
             surface->SetPolys(faces);
             grid = surface;
         }
-        else if (speed)
+        else if (emId == Potential)
+        {
+            grid = bio::makeGrid(selected.lumen);
+            for (double volts : em.potential)
+                data->InsertNextValue(volts * 1e6);
+        }
+        else if (speed || emCells)
         {
             // Each axial layer contains successive sectors. Expose the centreline
             // along mesh faces so the cut follows the tube after cage edits.
@@ -408,10 +522,13 @@ void SolidPages::showField()
                 {
                     half.cells.push_back(selected.lumen.cells[i]);
                     half.cellIds.push_back(selected.lumen.cellIds[i]);
+                    if (emCells)
+                        data->InsertNextValue(cellValue(em, emId, i));
                 }
             grid = bio::makeGrid(half);
-            for (const auto& velocity : selected.velocity)
-                data->InsertNextValue(velocity.norm());
+            if (speed)
+                for (const auto& velocity : selected.velocity)
+                    data->InsertNextValue(velocity.norm());
         }
         else
         {
@@ -419,7 +536,10 @@ void SolidPages::showField()
             for (double pressure : selected.pressure)
                 data->InsertNextValue(pressure);
         }
-        grid->GetPointData()->SetScalars(data);
+        if (emCells)
+            grid->GetCellData()->SetScalars(data);
+        else
+            grid->GetPointData()->SetScalars(data);
     }
     else
         grid = bio::makeGrid(initial ? original : source);
@@ -452,7 +572,28 @@ void SolidPages::showField()
             summary->setText(summary->text() + tr("\nSelected: rigid to coupled flow (mL/min)   %1 -> %2\nCoupling steps %3   Residual %4\nLast Picard steps %5")
                 .arg(selected.rigidFlow).arg(selected.inletFlow).arg(selected.iterations)
                 .arg(selected.residual, 0, 'g', 3).arg(selected.picardIterations));
-        if (!fluid)
+        if (!em.potential.empty())
+        {
+            const auto limits = std::minmax_element(em.potential.begin(), em.potential.end());
+            electricMessage->setText(tr("Potential span %1 uV   Joule power %2 W")
+                .arg((*limits.second-*limits.first)*1e6, 0, 'g', 5).arg(em.joulePower, 0, 'g', 5));
+        }
+        if (emId)
+        {
+            // Use a shared scale across both geometries, centred on zero for signed potential.
+            for (const auto* values : {&electric, &originalElectric})
+            {
+                if (emId == Potential)
+                    for (double volts : values->potential)
+                        maximum = std::max(maximum, std::abs(volts)*1e6);
+                else
+                    for (std::size_t i = 0; i < values->jouleDensity.size(); ++i)
+                        maximum = std::max(maximum, cellValue(*values, emId, i));
+            }
+            if (emId == Potential)
+                minimum = -maximum;
+        }
+        else if (!fluid)
             maximum = std::max(before[stress], peak[stress]);
         else if (shear)
         {
@@ -483,15 +624,27 @@ void SolidPages::showField()
     const double low = !isHollow() && range[0] < high * 0.999 ? range[0] : minimum;
     vtkNew<vtkColorTransferFunction> colors;
     colors->AddRGBPoint(low, 0.12, 0.32, 0.86);
-    colors->AddRGBPoint(low + 0.33 * (high - low), 0.06, 0.82, 0.82);
-    colors->AddRGBPoint(low + 0.67 * (high - low), 1, 0.86, 0.22);
+    if (emId == Potential && maximum > 0)
+        colors->AddRGBPoint(0, 0.97, 0.97, 0.97);
+    else
+    {
+        colors->AddRGBPoint(low + 0.33 * (high - low), 0.06, 0.82, 0.82);
+        colors->AddRGBPoint(low + 0.67 * (high - low), 1, 0.86, 0.22);
+    }
     colors->AddRGBPoint(high, 0.92, 0.16, 0.08);
     mapper->SetLookupTable(colors);
-    mapper->SetScalarMode(stress ? VTK_SCALAR_MODE_USE_CELL_DATA : VTK_SCALAR_MODE_USE_POINT_DATA);
+    mapper->SetScalarMode(stress || emCells ? VTK_SCALAR_MODE_USE_CELL_DATA : VTK_SCALAR_MODE_USE_POINT_DATA);
     mapper->UseLookupTableScalarRangeOn();
     mapper->ScalarVisibilityOn();
+    legend->SetPosition(emId ? 0.73 : 0.79, 0.12);
+    legend->SetWidth(emId ? 0.25 : 0.19);
     legend->SetLabelFormat(field->currentIndex() == 3 ? "%.4f" : "%.3g");
-    if (fluid)
+    if (emId)
+    {
+        static const char* titles[] = {"", "Phi (uV)", "E (V/m)", "J (A/m2)", "F (N/m3)", "Q (W/m3)"};
+        legend->SetTitle(titles[emId]);
+    }
+    else if (fluid)
         legend->SetTitle(shear ? "WSS (Pa)" : speed ? "|v| (cm/s)" : "p (mmHg)");
     else if (isHollow())
         legend->SetTitle(stress ? "VM (kPa)" : "|u| (mm)");
