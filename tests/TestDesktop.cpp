@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QDialog>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -54,6 +55,9 @@ TEST(Desktop, NarrowAndRestore)
     EXPECT_EQ(table->rowCount(), 0);
     filter->setValue(0.3);
     apply->click();
+    auto* section = window.findChild<QLabel*>("sectionArea");
+    ASSERT_TRUE(section);
+    EXPECT_TRUE(section->text().contains("-43.75%"));
     QApplication::processEvents();
     const auto changed = summary->text();
     EXPECT_NE(baseline, changed);
@@ -62,6 +66,7 @@ TEST(Desktop, NarrowAndRestore)
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
         EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE")));
     undo->trigger();
+    EXPECT_TRUE(section->text().isEmpty());
     EXPECT_EQ(baseline, summary->text());
     EXPECT_TRUE(redo->isEnabled());
     redo->trigger();
@@ -203,6 +208,167 @@ TEST(Desktop, EditAndExportOneOutlet)
             ASSERT_EQ(point, changed.volume.points[i]);
     }
 }
+
+#ifdef BIOVASCULAR_BUILD_MFEM
+TEST(Desktop, CompareHollowTube)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QAction*>("tubePressure")->trigger();
+    QApplication::processEvents();
+    auto* setup = window.findChild<QDialog*>("solidDialog");
+    ASSERT_TRUE(setup);
+    setup->findChild<QPushButton*>("editHollowTube")->click();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QApplication::processEvents();
+    auto* solve = window.findChild<QAction*>("solidAnalysis");
+    ASSERT_TRUE(solve && solve->isEnabled());
+    window.findChild<QPushButton*>("applyReduction")->click();
+    QApplication::processEvents();
+    ASSERT_TRUE(window.isWindowModified());
+    EXPECT_TRUE(window.findChild<QLabel*>("sectionArea")->text().contains("Wall Area"));
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".narrow.png"));
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->text() == "Edit cage")
+            action->trigger();
+    QApplication::processEvents();
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".hollow-cage.png"));
+    solve->trigger();
+    QApplication::processEvents();
+    auto* dialog = window.findChild<QDialog*>("solidDialog");
+    ASSERT_TRUE(dialog);
+    auto* choice = dialog->findChild<QComboBox*>("resultGeometry");
+    auto* view = dialog->findChild<QVTKOpenGLNativeWidget*>();
+    ASSERT_TRUE(choice && view);
+    dialog->findChild<QPushButton*>("runSolid")->click();
+    ASSERT_TRUE(choice->isEnabled());
+    dialog->findChild<QComboBox*>("solidField")->setCurrentIndex(1);
+    QApplication::processEvents();
+    const auto current = view->grabFramebuffer();
+    if (!capture.isEmpty())
+        EXPECT_TRUE(dialog->grab().save(capture + ".current.png"));
+    choice->setCurrentIndex(1);
+    QApplication::processEvents();
+    EXPECT_NE(current, view->grabFramebuffer());
+    if (!capture.isEmpty())
+        EXPECT_TRUE(dialog->grab().save(capture + ".original.png"));
+    dialog->findChild<QDoubleSpinBox*>("traction")->setValue(3);
+    EXPECT_FALSE(choice->isEnabled());
+    dialog->close();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    for (auto* action : window.findChildren<QAction*>())
+        if (action->text() == "Undo")
+            action->trigger();
+    EXPECT_FALSE(window.isWindowModified());
+    solve->trigger();
+    QApplication::processEvents();
+    dialog = window.findChild<QDialog*>("solidDialog");
+    ASSERT_TRUE(dialog);
+    dialog->findChild<QPushButton*>("runSolid")->click();
+    view = dialog->findChild<QVTKOpenGLNativeWidget*>();
+    choice = dialog->findChild<QComboBox*>("resultGeometry");
+    ASSERT_TRUE(choice && choice->isEnabled());
+    const auto restored = view->grabFramebuffer();
+    choice->setCurrentIndex(1);
+    EXPECT_EQ(restored, view->grabFramebuffer());
+    dialog->close();
+}
+
+TEST(Desktop, HollowTubePressure)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    auto* action = window.findChild<QAction*>("tubePressure");
+    ASSERT_TRUE(action);
+    action->trigger();
+    QApplication::processEvents();
+    auto* dialog = window.findChild<QDialog*>("solidDialog");
+    ASSERT_TRUE(dialog && dialog->isVisible());
+    auto* radius = dialog->findChild<QDoubleSpinBox*>("innerRadius");
+    auto* thickness = dialog->findChild<QDoubleSpinBox*>("wallThickness");
+    auto* run = dialog->findChild<QPushButton*>("runSolid");
+    auto* field = dialog->findChild<QComboBox*>("solidField");
+    auto* play = dialog->findChild<QPushButton*>("playSolid");
+    auto* summary = dialog->findChild<QLabel*>("solidSummary");
+    ASSERT_TRUE(radius && thickness && run && field && play && summary);
+    run->click();
+    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    const auto first = summary->text();
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".pressure.png"));
+    field->setCurrentIndex(1);
+    play->click();
+    thickness->setValue(0.3);
+    EXPECT_FALSE(play->isChecked());
+    EXPECT_FALSE(field->isEnabled());
+    radius->setValue(1.2);
+    run->click();
+    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    EXPECT_NE(first, summary->text());
+    dialog->close();
+    EXPECT_FALSE(window.isWindowModified());
+}
+
+TEST(Desktop, TubeResults)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    QApplication::processEvents();
+    auto* action = window.findChild<QAction*>("solidAnalysis");
+    ASSERT_TRUE(action && action->isEnabled());
+    window.findChild<QPushButton*>("applyReduction")->click();
+    ASSERT_TRUE(window.isWindowModified());
+    action->trigger();
+    QApplication::processEvents();
+    auto* dialog = window.findChild<QDialog*>("solidDialog");
+    ASSERT_TRUE(dialog && dialog->isVisible());
+    auto* view = dialog->findChild<QVTKOpenGLNativeWidget*>();
+    auto* run = dialog->findChild<QPushButton*>("runSolid");
+    auto* field = dialog->findChild<QComboBox*>("solidField");
+    auto* play = dialog->findChild<QPushButton*>("playSolid");
+    auto* load = dialog->findChild<QDoubleSpinBox*>("traction");
+    auto* summary = dialog->findChild<QLabel*>("solidSummary");
+    ASSERT_TRUE(view && run && field && play && load && summary);
+    const auto original = view->grabFramebuffer();
+    run->click();
+    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    const auto displacement = view->grabFramebuffer();
+    EXPECT_NE(original, displacement);
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".displacement.png"));
+    field->setCurrentIndex(1);
+    const auto stress = view->grabFramebuffer();
+    EXPECT_NE(stress, displacement);
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".solid.png"));
+    play->click();
+    const auto start = view->grabFramebuffer();
+    EXPECT_NE(stress, start);
+    QEventLoop loop;
+    QTimer::singleShot(250, &loop, &QEventLoop::quit);
+    loop.exec();
+    EXPECT_NE(start, view->grabFramebuffer());
+    load->setValue(0);
+    EXPECT_FALSE(play->isChecked());
+    EXPECT_FALSE(field->isEnabled());
+    EXPECT_EQ(original, view->grabFramebuffer());
+    run->click();
+    EXPECT_TRUE(summary->text().contains("0 (stress)"));
+    dialog->close();
+    QApplication::processEvents();
+    EXPECT_TRUE(window.isWindowModified());
+    for (auto* item : window.findChildren<QAction*>())
+        if (item->text() == "Undo")
+            item->trigger();
+    EXPECT_FALSE(window.isWindowModified());
+}
+#endif
 
 int main(int argc, char** argv)
 {

@@ -3,12 +3,14 @@ project(BioVascular VERSION 0.1.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
+option(BIOVASCULAR_BUILD_MFEM "Build MFEM solid mechanics" OFF)
 option(BIOVASCULAR_BUILD_DESKTOP "Build the Qt and VTK desktop application" ON)
 option(BIOVASCULAR_TEST_DESKTOP "Run UI tests on a desktop with OpenGL" OFF)
 option(BIOVASCULAR_BUILD_BENCHMARK "Build the synthetic tube benchmark" OFF)
 
 add_library(BioVascularCore STATIC
     core/MeshData.h
+    core/SectionArea.h core/SectionArea.cpp
     core/TubeSample.h core/TubeSample.cpp
     core/BranchSample.h core/BranchSample.cpp
     core/MeshRegions.h core/MeshRegions.cpp
@@ -36,15 +38,28 @@ else()
     target_include_directories(BioVascularCore SYSTEM PUBLIC "${eigen_SOURCE_DIR}")
 endif()
 
+if(BIOVASCULAR_BUILD_MFEM)
+    find_package(MFEM CONFIG REQUIRED)
+    if(NOT MFEM_USE_DOUBLE)
+        message(FATAL_ERROR "BioVascular requires double precision MFEM")
+    endif()
+    add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h)
+    target_include_directories(BioVascularSolid PUBLIC solver)
+    target_link_libraries(BioVascularSolid PUBLIC BioVascularCore mfem)
+endif()
+
 if(BIOVASCULAR_BUILD_BENCHMARK)
     add_executable(TubeBenchmark tools/TubeBenchmark.cpp)
     target_link_libraries(TubeBenchmark PRIVATE BioVascularCore)
 endif()
 
 if(BIOVASCULAR_BUILD_DESKTOP)
+    if(BIOVASCULAR_BUILD_MFEM)
+        set(solid_vtk RenderingAnnotation)
+    endif()
     find_package(VTK 9.2 REQUIRED COMPONENTS
         CommonCore CommonDataModel GUISupportQt InteractionStyle RenderingCore RenderingOpenGL2
-        IOGeometry IOXML InteractionWidgets
+        IOGeometry IOXML InteractionWidgets ${solid_vtk}
     )
     find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets)
     add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
@@ -57,6 +72,16 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_include_directories(BioVascularUI PUBLIC app)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
+    if(BIOVASCULAR_BUILD_MFEM)
+        target_sources(BioVascularUI PRIVATE app/SolidDialog.cpp app/SolidDialog.h app/PressureSample.h)
+        target_compile_definitions(BioVascularUI PUBLIC BIOVASCULAR_BUILD_MFEM)
+        target_link_libraries(BioVascularUI PRIVATE BioVascularSolid)
+        get_target_property(mfem_type mfem TYPE)
+        if(WIN32 AND mfem_type STREQUAL "SHARED_LIBRARY")
+            add_custom_command(TARGET BioVascular POST_BUILD COMMAND ${CMAKE_COMMAND} -E
+                copy_if_different "$<TARGET_FILE:mfem>" "$<TARGET_FILE_DIR:BioVascular>")
+        endif()
+    endif()
     target_link_libraries(BioVascular PRIVATE BioVascularUI)
     vtk_module_autoinit(TARGETS BioVascularUI BioVascular MODULES ${VTK_LIBRARIES})
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BioVascular)
@@ -79,6 +104,13 @@ if(BUILD_TESTING)
     target_link_libraries(BioVascularTests PRIVATE BioVascularCore GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(BioVascularTests)
+    if(BIOVASCULAR_BUILD_MFEM)
+        add_executable(SolidTests tests/TestSolid.cpp)
+        target_link_libraries(SolidTests PRIVATE BioVascularSolid GTest::gtest_main)
+        add_test(NAME Solid COMMAND SolidTests)
+        set_tests_properties(Solid PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
+    endif()
     if(BIOVASCULAR_BUILD_DESKTOP)
         add_executable(BioVascularIOTests tests/TestVtkMesh.cpp)
         target_link_libraries(BioVascularIOTests PRIVATE BioVascularIO GTest::gtest_main)
@@ -93,6 +125,10 @@ if(BUILD_TESTING)
             add_test(NAME Desktop COMMAND DesktopTests)
             set_tests_properties(Desktop PROPERTIES TIMEOUT 45 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
+            if(BIOVASCULAR_BUILD_MFEM)
+                set_property(TEST Desktop APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
+            endif()
         endif()
     endif()
 endif()

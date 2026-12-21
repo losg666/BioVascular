@@ -1,5 +1,7 @@
 # BioVascular
 
+[功能使用导览 · 空心管建模、FFD 收窄与内压应力对比](docs/PressureGuide.md)
+
 **面向患者个体化血管模型的开源生物力学工作台**  
 An open-source workbench for patient-specific vascular biomechanics.
 
@@ -35,6 +37,12 @@ BioVascular 从主动脉及其分支的四面体网格入手，研究一个具�
 ![独立收窄左侧分支](docs/branch.png)
 
 对导入的四面体网格，先将起止 Z 设在分叉以上，点击 **Find regions**，按区域编号、平均 X 坐标和节点数选择连通分量。调整 Z 区间会重置选择。若区间内仍存在连接两支的单元，程序会将两支视作同一个区域。区域选择也适用于手动控制笼。
+
+## 截面积对比
+
+每次成功收窄或松开控制点提交变形后，面板显示本次操作前后的截面积和变化率。截面位于 Start Z 和 End Z 的中点，面积单位是模型长度单位的平方。默认直管半径缩小 25% 时，Z = 3 的面积减少 43.75%。切换区域、修改区间、撤销或重做都会清空上次对比。
+
+核心函数 `sectionArea` 支持指定 Z。它累加四面体与水平面的交多边形面积。选择分支时，只统计含该区域节点的单元。弯曲血管的水平截面可能与中心线法向截面不同。
 
 ## 0.1 版本的演示目标
 
@@ -72,6 +80,41 @@ ctest --test-dir build/core -C Release --output-on-failure
 ```
 
 已在 Windows x64、VS2026、Qt 5.14.2、VTK 9.6 下验证 Debug 和 Release。配置时加上 `-DBIOVASCULAR_TEST_DESKTOP=ON` 可在有 OpenGL 的桌面上运行视口、筛选、变形与撤销测试。Qt 6 组合尚未验证。
+
+## 可选的 MFEM 线弹性算例
+
+使用双精度 MFEM。把 MFEM_DIR 指向含 MFEMConfig.cmake 的构建目录，确保 MFEM 与项目的构建配置一致。以下命令运行独立的 Debug 测试，无需 Qt 或 VTK。
+
+```powershell
+cmake -S . -B build/solid -G "Visual Studio 18 2026" -A x64 -DBIOVASCULAR_BUILD_DESKTOP=OFF -DBIOVASCULAR_BUILD_MFEM=ON -DMFEM_DIR=D:/mfem/out/build
+cmake --build build/solid --config Debug
+ctest --test-dir build/solid -C Debug --output-on-failure
+```
+
+`makeTubeMesh` 保留节点顺序，要求共形四面体网格的两端分别位于最小和最大 Z 平面。入口、出口、侧壁的属性编号依次为 1、2、3。分叉的同高出口共用编号 2。
+
+`SolidTests` 使用实心直管，固定入口、出口施加轴向面力、侧壁自由。取杨氏模量 1000、泊松比 0、面力 10，逐节点检查轴向位移为 0.01 Z，逐单元检查 von Mises 应力为 10。另有固定出口时的反向加载测试。
+
+要在桌面端使用求解器，在上述配置基础上启用 Qt 和 VTK（含 RenderingAnnotation），再构建 Debug。
+
+```powershell
+cmake -S . -B build/solid -DBIOVASCULAR_BUILD_DESKTOP=ON -DBIOVASCULAR_TEST_DESKTOP=ON -DCMAKE_PREFIX_PATH=D:/qt/5.14.2/msvc2017_64 -DVTK_DIR=D:/vtk/build
+cmake --build build/solid --config Debug
+ctest --test-dir build/solid -C Debug --output-on-failure
+```
+
+1. 选择 **Tube sample**，可先做局部收窄。点击 **Solve...** 打开当前几何的副本。此入口仅对内置直管开放。
+2. 输入杨氏模量、泊松比（界面默认 0.3），选择固定端。另一端施加均匀轴向面力，正值拉伸、负值压缩。面力与杨氏模量单位一致。小应变模型适用于小变形，此处未模拟血管壁内压。
+3. 点击 **Solve**，切换节点位移模或单元 von Mises 应力。位移沿用模型长度单位，应力沿用杨氏模量单位。修改输入会清除旧结果。
+4. **Deformation scale** 只控制形状显示倍率，1 表示实际位移。**Animate deformation** 在原始和放大的静力变形间循环，颜色始终表示满载结果。关闭窗口后，主视图的几何、撤销历史和导出内容保持不变。
+
+### 空心管内压
+
+在启用 MFEM 的桌面端点击 **Tube pressure...** 设置空心管。修改内半径或壁厚会重建网格并清除上次结果。点击 **Use in main view** 将未加载的空心管送入主视图。收窄或编辑控制笼后，点击 **Solve...** 对比原始与当前几何的内压响应。实心管仍使用轴向加载。详见[图文导览](docs/PressureGuide.md)。
+
+默认长度 6、内半径 1、壁厚 0.2，周向 24 等分、轴向 16 等分、壁厚方向 2 层，共 1,224 个节点和 4,608 个一阶四面体。两端面 XYZ 全固定，外壁自由。仅在内壁对参考构形施加均匀面力 `-p n`，其中 n 是管壁实体指向管腔的外法线。
+
+默认杨氏模量 1000、泊松比 0.3、内压 2。点击 **Solve**，本机 Debug 算例的最大位移约为 0.01105，最大 von Mises 应力约为 11.20。长度单位自定，内压与杨氏模量须使用相同应力单位。默认 5 倍放大仅影响显示。动画为静力位移插值。该小应变算例验证了膨胀方向、固定端和载荷线性，尚未做网格收敛验证。
 
 ## 数据与贡献
 

@@ -1,6 +1,10 @@
 #pragma once
 
 #include "QtCompat.h"
+#ifdef BIOVASCULAR_BUILD_MFEM
+#include "PressureSample.h"
+#include <optional>
+#endif
 
 #include "VtkMesh.h"
 #include "MeshQuality.h"
@@ -65,10 +69,17 @@ private:
     bio::ControlPlane controls;
 
     QAction* editCage;
+#ifdef BIOVASCULAR_BUILD_MFEM
+    void openSolid();
+    void openPressure();
+    QAction* solid;
+    std::optional<PressureSample> pressureSample;
+#endif
     class QPushButton* apply;
     QAction* save;
     QWidget* tools;
     QLabel* summary;
+    QLabel* section;
     QualityHistogram* histogram;
     QualityHistogram::Bins originalBins{};
     double originalVolume = 0;

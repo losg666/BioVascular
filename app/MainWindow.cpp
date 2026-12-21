@@ -1,5 +1,9 @@
 #include "MainWindow.h"
+#ifdef BIOVASCULAR_BUILD_MFEM
+#include "SolidDialog.h"
+#endif
 #include "MoveNodes.h"
+#include "SectionArea.h"
 #include "BranchSample.h"
 #include "TubeMorph.h"
 #include "TubeSample.h"
@@ -42,7 +46,7 @@
 
 MainWindow::MainWindow()
 {
-    resize(1160, 800);
+    resize(1240, 800);
 #ifdef Q_OS_WIN
     setFont(QFont("Segoe UI", 10));
 #endif
@@ -89,6 +93,15 @@ MainWindow::MainWindow()
     editCage = bar->addAction("Edit cage");
     editCage->setCheckable(true);
     connect(editCage, &QAction::toggled, this, &MainWindow::toggleCage);
+#ifdef BIOVASCULAR_BUILD_MFEM
+    solid = bar->addAction("Solve...", this, &MainWindow::openSolid);
+    solid->setObjectName("solidAnalysis");
+    solid->setToolTip("Solve the active solid or hollow tube sample");
+    solid->setEnabled(false);
+    auto* pressure = bar->addAction("Tube pressure...", this, &MainWindow::openPressure);
+    pressure->setObjectName("tubePressure");
+    pressure->setToolTip("Open a separate hollow tube under internal pressure");
+#endif
 
     auto* dock = new QDockWidget("Tetrahedral mesh", this);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
@@ -156,6 +169,10 @@ MainWindow::MainWindow()
     apply = new QPushButton("Apply narrowing");
     apply->setObjectName("applyReduction");
     layout->addWidget(apply);
+    section = new QLabel;
+    section->setObjectName("sectionArea");
+    layout->addWidget(section);
+    connect(region, qOverload<int>(&QComboBox::currentIndexChanged), section, &QLabel::clear);
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyReduction);
     connect(threshold, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::filterCells);
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
@@ -171,8 +188,40 @@ void MainWindow::loadSample()
     bio::VtkMesh sample;
     sample.volume = bio::makeTubeSample();
     sample.data = bio::makeGrid(sample.volume);
-    installMesh(std::move(sample), "Synthetic tube");
+    if (!installMesh(std::move(sample), "Synthetic tube"))
+        return;
+#ifdef BIOVASCULAR_BUILD_MFEM
+    solid->setEnabled(true);
+#endif
 }
+
+#ifdef BIOVASCULAR_BUILD_MFEM
+void MainWindow::openSolid()
+{
+    editCage->setChecked(false);
+    auto* dialog = new SolidDialog(this, &current.volume, pressureSample ? &*pressureSample : nullptr);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+
+void MainWindow::openPressure()
+{
+    auto* dialog = new SolidDialog(this);
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const auto settings = dialog->pressureSample();
+        bio::VtkMesh sample;
+        sample.volume = bio::makeHollowTube(settings.radius, settings.thickness);
+        sample.data = bio::makeGrid(sample.volume);
+        if (!installMesh(std::move(sample), "Hollow tube"))
+            return;
+        pressureSample = settings;
+        solid->setEnabled(true);
+        statusBar()->showMessage("Hollow tube | Edit the geometry, then Solve... to compare internal pressure");
+    });
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+#endif
 
 void MainWindow::loadBranch()
 {
@@ -249,6 +298,10 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     editCage->setChecked(false);
     history.clear();
     current = std::move(mesh);
+#ifdef BIOVASCULAR_BUILD_MFEM
+    pressureSample.reset();
+    solid->setEnabled(false);
+#endif
     setWindowTitle(name + "[*] - BioVascular");
     // Keep at most 32 steps and target a 256 MiB coordinate history budget.
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
@@ -405,6 +458,17 @@ void MainWindow::applyReduction()
 
 void MainWindow::commitPoints(bio::Positions points)
 {
+    const double z = (start->value() + end->value()) / 2;
+    const auto nodes = selectedRegion();
+    const double before = bio::sectionArea(current.volume, current.volume.points, z, nodes);
+    const double after = bio::sectionArea(current.volume, points, z, nodes);
+    const QString change = before > 0 ? QString::number(100 * (after / before - 1), 'f', 2) + "%" : "N/A";
+    section->setText(QString("Area at Z=%1 (units^2)\n%2 -> %3  (%4)")
+        .arg(z).arg(before).arg(after).arg(change));
+#ifdef BIOVASCULAR_BUILD_MFEM
+    if (pressureSample)
+        section->setText("Wall " + section->text());
+#endif
     history.push(new MoveNodes(current.volume.points, std::move(points)));
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
@@ -414,6 +478,7 @@ void MainWindow::undoEdit()
 {
     editCage->setChecked(false);
     history.undo();
+    section->clear();
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
 }
@@ -422,6 +487,7 @@ void MainWindow::redoEdit()
 {
     editCage->setChecked(false);
     history.redo();
+    section->clear();
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
 }

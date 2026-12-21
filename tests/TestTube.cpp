@@ -1,4 +1,5 @@
 #include "TubeMorph.h"
+#include "SectionArea.h"
 #include "BranchSample.h"
 #include "MeshRegions.h"
 #include "FfdCage.h"
@@ -67,15 +68,11 @@ TEST(Tube, MidSectionAreaAndFailedEdit)
     bio::MeshData result;
     ASSERT_EQ(bio::narrowTube(mesh, {0,6,0.25,0}, result), "");
 
-    // The middle layer contains one center followed by the 16 ordered boundary vertices.
-    double area = 0;
-    for (int i = 0; i < 16; ++i)
-    {
-        const auto& a = result.points[8 * 17 + 1 + i];
-        const auto& b = result.points[8 * 17 + 1 + (i + 1) % 16];
-        area += (a.x() * b.y() - a.y() * b.x()) / 2;
-    }
+    const double area = bio::sectionArea(mesh, result.points, 3);
     const double originalArea = 8 * std::sin(std::numbers::pi / 8);
+    for (double z : {0., 1.23, 3., 6.})
+        EXPECT_NEAR(bio::sectionArea(mesh, mesh.points, z), originalArea, 1e-12);
+    EXPECT_EQ(bio::sectionArea(mesh, mesh.points, 7), 0);
     EXPECT_NEAR(area / originalArea, 0.5625, 1e-12);
     const auto saved = result;
     EXPECT_FALSE(bio::narrowTube(saved, {0,6,1,0}, result).empty());
@@ -97,6 +94,10 @@ TEST(Branch, IsolateOneOutlet)
     ASSERT_EQ(regions[1].size(), 539);
     bio::MeshData result;
     ASSERT_EQ(bio::narrowTube(mesh, {0,3,0.25,0,regions[0]}, result), "");
+    const double left = bio::sectionArea(mesh, mesh.points, 1.5, regions[0]);
+    ASSERT_GT(left, 0);
+    EXPECT_NEAR(bio::sectionArea(mesh, result.points, 1.5, regions[0]), left * 0.5625, 1e-12);
+    EXPECT_NEAR(bio::sectionArea(mesh, result.points, 1.5, regions[1]), left, 1e-12);
     EXPECT_NE(result.points, mesh.points);
     for (std::size_t i = 0; i < mesh.points.size(); ++i)
     {
