@@ -2,6 +2,7 @@
 #include "QtCompat.h"
 #include <QCoreApplication>
 #include "TubeElasticity.h"
+#include "TubeCoupling.h"
 #include <QObject>
 
 class QTabWidget;
@@ -32,6 +33,8 @@ public:
     bool isHollow() const { return initialRadius > 0; }
 
 private:
+    void updateMode();
+    bio::CoupledResult solveGeometry(const bio::MeshData& mesh);
     void solve();
     void showField();
     void showFrame();
@@ -43,6 +46,10 @@ private:
     bio::ElasticResult result;
     bio::MeshData original;
     bio::ElasticResult baseline;
+    bio::FlowResult flow, originalFlow;
+    QComboBox* mode;
+    QDoubleSpinBox *outlet, *viscosity, *density;
+    QLabel *outletLabel, *viscosityLabel, *densityLabel;
     QComboBox* geometry = nullptr;
     double initialRadius = 0;
     vtkSmartPointer<vtkPointSet> grid;

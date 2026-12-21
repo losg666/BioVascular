@@ -3,6 +3,7 @@
 <TS version="2.1" language="zh_CN">
 <context>
     <name>MainWindow</name>
+    <message><source>Use full Z range</source><translation>恢复全长（全部区域）</translation></message>
     <message>
         <location filename="../app/MainWindow.cpp" line="+80"/>
         <location line="+36"/>
@@ -272,6 +273,14 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>Wall iteration did not converge</source><translation>管壁迭代未收敛，请检查材料参数及压力。</translation></message>
+    <message><source>Navier-Stokes linear solve did not converge</source><translation>Navier-Stokes 线性求解未收敛，请检查压差及黏度。</translation></message>
+    <message><source>Picard iteration did not converge</source><translation>Picard 迭代未收敛，请检查压差、密度及黏度。</translation></message>
+    <message><source>Inverted lumen element</source><translation>管腔网格出现翻转或退化，请减小变形。</translation></message>
+    <message><source>Stokes solve did not converge</source><translation>Stokes 流体求解未收敛</translation></message>
+    <message><source>Invalid flow parameters</source><translation>流体参数无效</translation></message>
+    <message><source>Expected a generated hollow tube</source><translation>需要使用程序生成的空心管</translation></message>
+    <message><source>Invalid wall pressure field</source><translation>内壁压力场无效</translation></message>
     <message>
         <location filename="../app/Translation.cpp" line="+26"/>
         <source>Below quality limit at cell %1</source>
@@ -443,6 +452,30 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Two-way Navier-Stokes</source><translation>双向流固耦合（Navier-Stokes）</translation></message>
+    <message><source>Density</source><translation>流体密度</translation></message>
+    <message><source>Steady two-way coupling. Pressure and shear load the fixed-end wall. Use consistent units.</source><translation>稳态双向耦合，压力和剪切力共同加载管壁，两端固定。请使用一致单位。</translation></message>
+    <message><source>Wall shear stress</source><translation>壁面剪切应力</translation></message>
+    <message><source>Solving original geometry...</source><translation>正在求解初始几何…</translation></message>
+    <message><source>Solving current geometry...</source><translation>正在求解当前几何…</translation></message>
+    <message><source>
+Selected: rigid to coupled flow   %1 -&gt; %2
+Coupling steps %3   Residual %4
+Last Picard steps %5</source><translation>
+所选几何流量（刚壁 → 耦合）  %1 → %2
+耦合迭代 %3 次　残差 %4
+末轮 Picard 迭代 %5 次</translation></message>
+    <message><source>Uniform pressure</source><translation>均布内压</translation></message>
+    <message><source>Stokes + wall elasticity</source><translation>单向流固耦合（Stokes）</translation></message>
+    <message><source>Inlet pressure</source><translation>入口压力</translation></message>
+    <message><source>Outlet pressure</source><translation>出口压力</translation></message>
+    <message><source>Dynamic viscosity</source><translation>动力黏度</translation></message>
+    <message><source>Steady flow, no slip. Only pressure loads the wall. Both ends fixed. Viscosity in stress x time.</source><translation>稳态流动，内壁无滑移。管壁两端固定，仅传递流体压力。黏度单位为应力乘时间。</translation></message>
+    <message><source>Flow speed (section)</source><translation>流速（纵剖面）</translation></message>
+    <message><source>Fluid pressure</source><translation>流体压力</translation></message>
+    <message><source>
+Flow rate   %1  -&gt;  %2</source><translation>
+流量　%1  →  %2</translation></message>
     <message>
         <location filename="../app/SolidPages.cpp" line="+48"/>
         <source>Calculation</source>
