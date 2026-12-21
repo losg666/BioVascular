@@ -1,9 +1,12 @@
 #include "MainWindow.h"
+#include "Translation.h"
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QDialog>
+#include <QTabWidget>
+#include <QScrollArea>
+#include <vtkCamera.h>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -18,6 +21,12 @@
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
 #include <gtest/gtest.h>
+
+TEST(Desktop, ChineseErrors)
+{
+    EXPECT_EQ(translatedError("Degenerate cell 9007199254740993"), QStringLiteral("单元 9007199254740993 已退化"));
+    EXPECT_EQ(translatedError("unknown error"), QStringLiteral("unknown error"));
+}
 
 TEST(Desktop, NarrowAndRestore)
 {
@@ -34,13 +43,13 @@ TEST(Desktop, NarrowAndRestore)
     QAction* redo = nullptr;
     for (auto* action : window.findChildren<QAction*>())
     {
-        if (action->text() == "Undo")
+        if (action->text() == "撤销")
             undo = action;
-        if (action->text() == "Redo")
+        if (action->text() == "重做")
             redo = action;
     }
     ASSERT_TRUE(view && table && filter && summary && apply && undo && redo);
-    EXPECT_TRUE(window.statusBar()->currentMessage().contains("768 cells"));
+    EXPECT_TRUE(window.statusBar()->currentMessage().contains("768 个单元"));
     EXPECT_FALSE(undo->isEnabled());
     const auto baseline = summary->text();
     const auto original = view->grabFramebuffer();
@@ -106,7 +115,7 @@ TEST(Desktop, NarrowAndRestore)
     ASSERT_EQ(restored.volume.cells.size(), 768);
     EXPECT_DOUBLE_EQ(restored.volume.points[8 * 17 + 1].x(), 0.5625);
     window.loadFile(path);
-    EXPECT_EQ(summary->text().section("original", 0, 0), twice.section("original", 0, 0));
+    EXPECT_EQ(summary->text().section("初始值", 0, 0), twice.section("初始值", 0, 0));
     window.loadSample();
     EXPECT_FALSE(undo->isEnabled());
     EXPECT_FALSE(redo->isEnabled());
@@ -125,9 +134,9 @@ TEST(Desktop, DragCageAndRejectBelowLimit)
     QAction* undo = nullptr;
     for (auto* action : window.findChildren<QAction*>())
     {
-        if (action->text() == "Edit cage")
+        if (action->text() == "编辑控制笼")
             edit = action;
-        if (action->text() == "Undo")
+        if (action->text() == "撤销")
             undo = action;
     }
     ASSERT_TRUE(edit && undo && view && limit && summary);
@@ -157,7 +166,7 @@ TEST(Desktop, DragCageAndRejectBelowLimit)
         QApplication::processEvents();
         if (minimum == 1)
         {
-            EXPECT_TRUE(window.statusBar()->currentMessage().startsWith("Rejected"));
+            EXPECT_TRUE(window.statusBar()->currentMessage().startsWith("修改已撤回"));
             EXPECT_EQ(summary->text(), baseline);
             EXPECT_FALSE(undo->isEnabled());
         }
@@ -176,10 +185,10 @@ TEST(Desktop, EditAndExportOneOutlet)
     MainWindow window;
     window.show();
     for (auto* action : window.findChildren<QAction*>())
-        if (action->text() == "Branch sample")
+        if (action->text() == "分叉管算例")
             action->trigger();
     QApplication::processEvents();
-    auto* region = window.findChild<QComboBox*>();
+    auto* region = window.findChild<QComboBox*>("meshRegion");
     auto* apply = window.findChild<QPushButton*>("applyReduction");
     ASSERT_TRUE(region && apply);
     ASSERT_EQ(region->count(), 3);
@@ -215,67 +224,78 @@ TEST(Desktop, CompareHollowTube)
     MainWindow window;
     window.show();
     window.loadSample();
-    window.findChild<QAction*>("tubePressure")->trigger();
-    QApplication::processEvents();
-    auto* setup = window.findChild<QDialog*>("solidDialog");
-    ASSERT_TRUE(setup);
-    setup->findChild<QPushButton*>("editHollowTube")->click();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    QApplication::processEvents();
-    auto* solve = window.findChild<QAction*>("solidAnalysis");
-    ASSERT_TRUE(solve && solve->isEnabled());
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    ASSERT_TRUE(tabs);
+    ASSERT_EQ(tabs->count(), 3);
+    EXPECT_EQ(tabs->tabText(0), QStringLiteral("网格"));
+    EXPECT_EQ(tabs->tabText(1), QStringLiteral("计算"));
+    EXPECT_EQ(tabs->tabText(2), QStringLiteral("结果"));
+    EXPECT_EQ(tabs->currentIndex(), 0);
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+    window.findChild<QPushButton*>("createHollowTube")->click();
+    ASSERT_TRUE(tabs->isTabEnabled(1));
     window.findChild<QPushButton*>("applyReduction")->click();
     QApplication::processEvents();
+    auto* scroll = window.findChild<QScrollArea*>();
+    ASSERT_TRUE(scroll);
+    scroll->ensureWidgetVisible(window.findChild<QLabel*>("sectionArea"));
+    QApplication::processEvents();
     ASSERT_TRUE(window.isWindowModified());
-    EXPECT_TRUE(window.findChild<QLabel*>("sectionArea")->text().contains("Wall Area"));
+    EXPECT_TRUE(window.findChild<QLabel*>("sectionArea")->text().contains("管壁"));
     const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".narrow.png"));
     for (auto* action : window.findChildren<QAction*>())
-        if (action->text() == "Edit cage")
+        if (action->text() == "编辑控制笼")
             action->trigger();
     QApplication::processEvents();
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".hollow-cage.png"));
-    solve->trigger();
+    ASSERT_EQ(window.findChildren<QVTKOpenGLNativeWidget*>().size(), 1);
+    auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
+    auto* scene = view->renderWindow()->GetRenderers()->GetFirstRenderer();
+    auto* camera = scene->GetActiveCamera();
+    camera->Azimuth(12);
+    double position[3];
+    camera->GetPosition(position);
+    tabs->setCurrentIndex(1);
     QApplication::processEvents();
-    auto* dialog = window.findChild<QDialog*>("solidDialog");
-    ASSERT_TRUE(dialog);
-    auto* choice = dialog->findChild<QComboBox*>("resultGeometry");
-    auto* view = dialog->findChild<QVTKOpenGLNativeWidget*>();
-    ASSERT_TRUE(choice && view);
-    dialog->findChild<QPushButton*>("runSolid")->click();
-    ASSERT_TRUE(choice->isEnabled());
-    dialog->findChild<QComboBox*>("solidField")->setCurrentIndex(1);
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".calculation.png"));
+    auto* choice = window.findChild<QComboBox*>("resultGeometry");
+    ASSERT_TRUE(choice);
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 2);
+    EXPECT_EQ(scene->GetActiveCamera(), camera);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(camera->GetPosition()[i], position[i]);
+    window.findChild<QComboBox*>("solidField")->setCurrentIndex(1);
     QApplication::processEvents();
     const auto current = view->grabFramebuffer();
     if (!capture.isEmpty())
-        EXPECT_TRUE(dialog->grab().save(capture + ".current.png"));
+        EXPECT_TRUE(window.grab().save(capture + ".current.png"));
     choice->setCurrentIndex(1);
     QApplication::processEvents();
     EXPECT_NE(current, view->grabFramebuffer());
     if (!capture.isEmpty())
-        EXPECT_TRUE(dialog->grab().save(capture + ".original.png"));
-    dialog->findChild<QDoubleSpinBox*>("traction")->setValue(3);
-    EXPECT_FALSE(choice->isEnabled());
-    dialog->close();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        EXPECT_TRUE(window.grab().save(capture + ".original.png"));
+    tabs->setCurrentIndex(0);
+    EXPECT_TRUE(tabs->isTabEnabled(2));
+    tabs->setCurrentIndex(2);
+    EXPECT_EQ(choice->currentIndex(), 1);
     for (auto* action : window.findChildren<QAction*>())
-        if (action->text() == "Undo")
+        if (action->text() == "撤销")
             action->trigger();
     EXPECT_FALSE(window.isWindowModified());
-    solve->trigger();
-    QApplication::processEvents();
-    dialog = window.findChild<QDialog*>("solidDialog");
-    ASSERT_TRUE(dialog);
-    dialog->findChild<QPushButton*>("runSolid")->click();
-    view = dialog->findChild<QVTKOpenGLNativeWidget*>();
-    choice = dialog->findChild<QComboBox*>("resultGeometry");
-    ASSERT_TRUE(choice && choice->isEnabled());
+    EXPECT_EQ(tabs->currentIndex(), 0);
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+    tabs->setCurrentIndex(1);
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 2);
+    choice->setCurrentIndex(0);
     const auto restored = view->grabFramebuffer();
     choice->setCurrentIndex(1);
     EXPECT_EQ(restored, view->grabFramebuffer());
-    dialog->close();
 }
 
 TEST(Desktop, HollowTubePressure)
@@ -283,34 +303,39 @@ TEST(Desktop, HollowTubePressure)
     MainWindow window;
     window.show();
     window.loadSample();
-    auto* action = window.findChild<QAction*>("tubePressure");
-    ASSERT_TRUE(action);
-    action->trigger();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    auto* create = window.findChild<QPushButton*>("createHollowTube");
+    ASSERT_TRUE(tabs && create);
+    create->click();
     QApplication::processEvents();
-    auto* dialog = window.findChild<QDialog*>("solidDialog");
-    ASSERT_TRUE(dialog && dialog->isVisible());
-    auto* radius = dialog->findChild<QDoubleSpinBox*>("innerRadius");
-    auto* thickness = dialog->findChild<QDoubleSpinBox*>("wallThickness");
-    auto* run = dialog->findChild<QPushButton*>("runSolid");
-    auto* field = dialog->findChild<QComboBox*>("solidField");
-    auto* play = dialog->findChild<QPushButton*>("playSolid");
-    auto* summary = dialog->findChild<QLabel*>("solidSummary");
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".setup.png"));
+    tabs->setCurrentIndex(1);
+    auto* radius = window.findChild<QDoubleSpinBox*>("innerRadius");
+    auto* thickness = window.findChild<QDoubleSpinBox*>("wallThickness");
+    auto* run = window.findChild<QPushButton*>("runSolid");
+    auto* field = window.findChild<QComboBox*>("solidField");
+    auto* play = window.findChild<QPushButton*>("playSolid");
+    auto* summary = window.findChild<QLabel*>("solidSummary");
     ASSERT_TRUE(radius && thickness && run && field && play && summary);
     run->click();
-    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
     const auto first = summary->text();
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
-        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".pressure.png"));
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".pressure.png"));
     field->setCurrentIndex(1);
     play->click();
-    thickness->setValue(0.3);
+    tabs->setCurrentIndex(0);
     EXPECT_FALSE(play->isChecked());
-    EXPECT_FALSE(field->isEnabled());
+    EXPECT_TRUE(tabs->isTabEnabled(2));
+    thickness->setValue(0.3);
     radius->setValue(1.2);
+    create->click();
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+    tabs->setCurrentIndex(1);
     run->click();
-    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
     EXPECT_NE(first, summary->text());
-    dialog->close();
     EXPECT_FALSE(window.isWindowModified());
 }
 
@@ -320,33 +345,31 @@ TEST(Desktop, TubeResults)
     window.show();
     window.loadSample();
     QApplication::processEvents();
-    auto* action = window.findChild<QAction*>("solidAnalysis");
-    ASSERT_TRUE(action && action->isEnabled());
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    ASSERT_TRUE(tabs && tabs->isTabEnabled(1));
     window.findChild<QPushButton*>("applyReduction")->click();
     ASSERT_TRUE(window.isWindowModified());
-    action->trigger();
+    tabs->setCurrentIndex(1);
     QApplication::processEvents();
-    auto* dialog = window.findChild<QDialog*>("solidDialog");
-    ASSERT_TRUE(dialog && dialog->isVisible());
-    auto* view = dialog->findChild<QVTKOpenGLNativeWidget*>();
-    auto* run = dialog->findChild<QPushButton*>("runSolid");
-    auto* field = dialog->findChild<QComboBox*>("solidField");
-    auto* play = dialog->findChild<QPushButton*>("playSolid");
-    auto* load = dialog->findChild<QDoubleSpinBox*>("traction");
-    auto* summary = dialog->findChild<QLabel*>("solidSummary");
+    auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
+    auto* run = window.findChild<QPushButton*>("runSolid");
+    auto* field = window.findChild<QComboBox*>("solidField");
+    auto* play = window.findChild<QPushButton*>("playSolid");
+    auto* load = window.findChild<QDoubleSpinBox*>("traction");
+    auto* summary = window.findChild<QLabel*>("solidSummary");
     ASSERT_TRUE(view && run && field && play && load && summary);
     const auto original = view->grabFramebuffer();
     run->click();
-    ASSERT_TRUE(field->isEnabled()) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
     const auto displacement = view->grabFramebuffer();
     EXPECT_NE(original, displacement);
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
-        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".displacement.png"));
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".displacement.png"));
     field->setCurrentIndex(1);
     const auto stress = view->grabFramebuffer();
     EXPECT_NE(stress, displacement);
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
-        EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".solid.png"));
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".solid.png"));
     play->click();
     const auto start = view->grabFramebuffer();
     EXPECT_NE(stress, start);
@@ -354,17 +377,17 @@ TEST(Desktop, TubeResults)
     QTimer::singleShot(250, &loop, &QEventLoop::quit);
     loop.exec();
     EXPECT_NE(start, view->grabFramebuffer());
+    tabs->setCurrentIndex(1);
     load->setValue(0);
     EXPECT_FALSE(play->isChecked());
-    EXPECT_FALSE(field->isEnabled());
+    EXPECT_FALSE(tabs->isTabEnabled(2));
     EXPECT_EQ(original, view->grabFramebuffer());
     run->click();
-    EXPECT_TRUE(summary->text().contains("0 (stress)"));
-    dialog->close();
+    EXPECT_TRUE(summary->text().contains("0（应力单位）"));
     QApplication::processEvents();
     EXPECT_TRUE(window.isWindowModified());
     for (auto* item : window.findChildren<QAction*>())
-        if (item->text() == "Undo")
+        if (item->text() == "撤销")
             item->trigger();
     EXPECT_FALSE(window.isWindowModified());
 }
@@ -374,6 +397,7 @@ int main(int argc, char** argv)
 {
     QSurfaceFormat::setDefaultFormat(QVTKOpenGLNativeWidget::defaultFormat());
     QApplication app(argc, argv);
+    installChinese(app);
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

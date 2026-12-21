@@ -1,6 +1,10 @@
 #include "MainWindow.h"
+#include "Translation.h"
 #ifdef BIOVASCULAR_BUILD_MFEM
-#include "SolidDialog.h"
+#include "SolidPages.h"
+#include <QTabWidget>
+#include <QScrollArea>
+#include <QScrollBar>
 #endif
 #include "MoveNodes.h"
 #include "SectionArea.h"
@@ -48,7 +52,7 @@ MainWindow::MainWindow()
 {
     resize(1240, 800);
 #ifdef Q_OS_WIN
-    setFont(QFont("Segoe UI", 10));
+    setFont(QFont("Microsoft YaHei UI", 10));
 #endif
     auto* view = new QVTKOpenGLNativeWidget(this);
     setCentralWidget(view);
@@ -73,15 +77,15 @@ MainWindow::MainWindow()
         handle->AddObserver(vtkCommand::EndInteractionEvent, this, &MainWindow::finishCage);
     }
 
-    auto* bar = addToolBar("Mesh");
+    auto* bar = addToolBar(tr("Mesh"));
     bar->setMovable(false);
-    bar->addAction("Open...", this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
-    bar->addAction("Tube sample", this, &MainWindow::loadSample);
-    bar->addAction("Branch sample", this, &MainWindow::loadBranch);
-    save = bar->addAction("Export VTU...", this, &MainWindow::exportMesh);
+    bar->addAction(tr("Open..."), this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
+    bar->addAction(tr("Tube sample"), this, &MainWindow::loadSample);
+    bar->addAction(tr("Branch sample"), this, &MainWindow::loadBranch);
+    save = bar->addAction(tr("Export VTU..."), this, &MainWindow::exportMesh);
     bar->addSeparator();
-    auto* undo = bar->addAction("Undo", this, &MainWindow::undoEdit);
-    auto* redo = bar->addAction("Redo", this, &MainWindow::redoEdit);
+    auto* undo = bar->addAction(tr("Undo"), this, &MainWindow::undoEdit);
+    auto* redo = bar->addAction(tr("Redo"), this, &MainWindow::redoEdit);
     undo->setEnabled(false);
     redo->setEnabled(false);
     connect(&history, &QUndoStack::canUndoChanged, undo, &QAction::setEnabled);
@@ -89,26 +93,49 @@ MainWindow::MainWindow()
     connect(&history, &QUndoStack::cleanChanged, this, &MainWindow::updateModified);
     undo->setShortcut(QKeySequence::Undo);
     redo->setShortcut(QKeySequence::Redo);
-    bar->addAction("Reset view", this, &MainWindow::resetView);
-    editCage = bar->addAction("Edit cage");
+    bar->addAction(tr("Reset view"), this, &MainWindow::resetView);
+    editCage = bar->addAction(tr("Edit cage"));
     editCage->setCheckable(true);
     connect(editCage, &QAction::toggled, this, &MainWindow::toggleCage);
-#ifdef BIOVASCULAR_BUILD_MFEM
-    solid = bar->addAction("Solve...", this, &MainWindow::openSolid);
-    solid->setObjectName("solidAnalysis");
-    solid->setToolTip("Solve the active solid or hollow tube sample");
-    solid->setEnabled(false);
-    auto* pressure = bar->addAction("Tube pressure...", this, &MainWindow::openPressure);
-    pressure->setObjectName("tubePressure");
-    pressure->setToolTip("Open a separate hollow tube under internal pressure");
-#endif
-
-    auto* dock = new QDockWidget("Tetrahedral mesh", this);
+    dock = new QDockWidget(tr("Tetrahedral mesh"), this);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
     addDockWidget(Qt::RightDockWidgetArea, dock);
     tools = new QWidget;
-    dock->setWidget(tools);
     auto* layout = new QVBoxLayout(tools);
+#ifdef BIOVASCULAR_BUILD_MFEM
+    dock->setTitleBarWidget(new QWidget);
+    tabs = new QTabWidget;
+    tabs->setObjectName("workflow");
+    dock->setWidget(tabs);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(tools);
+    layout->setSpacing(5);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    tabs->addTab(scroll, tr("Mesh"));
+
+    auto* tube = new QFormLayout;
+    radius = new QDoubleSpinBox;
+    thickness = new QDoubleSpinBox;
+    radius->setObjectName("innerRadius");
+    thickness->setObjectName("wallThickness");
+    radius->setRange(0.1, 5);
+    thickness->setRange(0.01, 2);
+    radius->setValue(1);
+    thickness->setValue(0.2);
+    radius->setSingleStep(0.05);
+    thickness->setSingleStep(0.05);
+    tube->addRow(tr("Inner radius"), radius);
+    tube->addRow(tr("Wall thickness"), thickness);
+    layout->addLayout(tube);
+    auto* create = new QPushButton(tr("Create hollow tube"));
+    create->setObjectName("createHollowTube");
+    layout->addWidget(create);
+    connect(create, &QPushButton::clicked, this, &MainWindow::createHollowTube);
+#else
+    dock->setWidget(tools);
+#endif
     summary = new QLabel;
     summary->setObjectName("qualitySummary");
     layout->addWidget(summary);
@@ -120,12 +147,12 @@ MainWindow::MainWindow()
     threshold->setRange(0, 1);
     threshold->setSingleStep(0.05);
     threshold->setValue(0.3);
-    filter->addRow("Show scaled J below", threshold);
+    filter->addRow(tr("Show scaled J below"), threshold);
     layout->addLayout(filter);
     count = new QLabel;
     layout->addWidget(count);
     table = new QTableWidget(0, 4);
-    table->setHorizontalHeaderLabels({"ID", "Scaled J", "Volume", "Edge ratio"});
+    table->setHorizontalHeaderLabels({tr("ID"), tr("Scaled J"), tr("Volume"), tr("Edge ratio")});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -134,7 +161,7 @@ MainWindow::MainWindow()
     table->setMinimumWidth(365);
     layout->addWidget(table, 1);
 
-    layout->addWidget(new QLabel("<b>Local narrowing along Z</b>"));
+    layout->addWidget(new QLabel(tr("<b>Local narrowing along Z</b>")));
     auto* form = new QFormLayout;
     start = new QDoubleSpinBox;
     end = new QDoubleSpinBox;
@@ -146,9 +173,10 @@ MainWindow::MainWindow()
         connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::clearRegions);
     }
     region = new QComboBox;
+    region->setObjectName("meshRegion");
     region->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     region->setMinimumContentsLength(18);
-    detect = new QPushButton("Find regions");
+    detect = new QPushButton(tr("Find regions"));
     connect(detect, &QPushButton::clicked, this, &MainWindow::findRegions);
     reduction = new QDoubleSpinBox;
     reduction->setObjectName("reduction");
@@ -160,13 +188,13 @@ MainWindow::MainWindow()
     limit->setRange(0, 1);
     limit->setDecimals(4);
     limit->setSingleStep(0.01);
-    form->addRow("Start Z", start);
-    form->addRow("End Z", end);
+    form->addRow(tr("Start Z"), start);
+    form->addRow(tr("End Z"), end);
     form->addRow(detect, region);
-    form->addRow("Radius reduction", reduction);
-    form->addRow("Minimum |scaled J|", limit);
+    form->addRow(tr("Radius reduction"), reduction);
+    form->addRow(tr("Minimum |scaled J|"), limit);
     layout->addLayout(form);
-    apply = new QPushButton("Apply narrowing");
+    apply = new QPushButton(tr("Apply narrowing"));
     apply->setObjectName("applyReduction");
     layout->addWidget(apply);
     section = new QLabel;
@@ -176,10 +204,20 @@ MainWindow::MainWindow()
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyReduction);
     connect(threshold, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::filterCells);
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
+#ifdef BIOVASCULAR_BUILD_MFEM
+    solid = new SolidPages(tabs, renderer, current.volume);
+    scroll->setMinimumWidth(tools->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    connect(&history, &QUndoStack::indexChanged, solid, &SolidPages::invalidate);
+    tabs->setTabEnabled(SolidPages::Calculation, false);
+    connect(tabs, &QTabWidget::currentChanged, this, &MainWindow::changePage);
+#endif
 }
 
 MainWindow::~MainWindow()
 {
+    // QUndoStack clears itself after the VTK members have been destroyed.
+    // Its final index change must not switch pages or render a frame.
+    history.disconnect();
     cageView.hide();
 }
 
@@ -188,38 +226,36 @@ void MainWindow::loadSample()
     bio::VtkMesh sample;
     sample.volume = bio::makeTubeSample();
     sample.data = bio::makeGrid(sample.volume);
-    if (!installMesh(std::move(sample), "Synthetic tube"))
+    if (!installMesh(std::move(sample), tr("Synthetic tube")))
         return;
 #ifdef BIOVASCULAR_BUILD_MFEM
-    solid->setEnabled(true);
+    solid->configure(0);
 #endif
 }
 
 #ifdef BIOVASCULAR_BUILD_MFEM
-void MainWindow::openSolid()
+void MainWindow::createHollowTube()
 {
-    editCage->setChecked(false);
-    auto* dialog = new SolidDialog(this, &current.volume, pressureSample ? &*pressureSample : nullptr);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->open();
+    bio::VtkMesh sample;
+    sample.volume = bio::makeHollowTube(radius->value(), thickness->value());
+    sample.data = bio::makeGrid(sample.volume);
+    if (installMesh(std::move(sample), tr("Hollow tube")))
+        solid->configure(radius->value());
 }
 
-void MainWindow::openPressure()
+void MainWindow::changePage(int page)
 {
-    auto* dialog = new SolidDialog(this);
-    connect(dialog, &QDialog::accepted, this, [this, dialog] {
-        const auto settings = dialog->pressureSample();
-        bio::VtkMesh sample;
-        sample.volume = bio::makeHollowTube(settings.radius, settings.thickness);
-        sample.data = bio::makeGrid(sample.volume);
-        if (!installMesh(std::move(sample), "Hollow tube"))
-            return;
-        pressureSample = settings;
-        solid->setEnabled(true);
-        statusBar()->showMessage("Hollow tube | Edit the geometry, then Solve... to compare internal pressure");
-    });
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->open();
+    const bool editing = page == SolidPages::Mesh;
+    if (!editing)
+    {
+        editCage->setChecked(false);
+        table->clearSelection();
+    }
+    editCage->setEnabled(editing && !current.volume.cells.empty());
+    model->SetVisibility(page != SolidPages::Results);
+    solid->displayResults(page == SolidPages::Results);
+    renderer->ResetCameraClippingRange();
+    renderWindow->Render();
 }
 #endif
 
@@ -228,7 +264,7 @@ void MainWindow::loadBranch()
     bio::VtkMesh sample;
     sample.volume = bio::makeBranchSample();
     sample.data = bio::makeGrid(sample.volume);
-    if (!installMesh(std::move(sample), "Synthetic bifurcation"))
+    if (!installMesh(std::move(sample), tr("Synthetic bifurcation")))
         return;
     start->setValue(0);
     findRegions();
@@ -243,7 +279,7 @@ void MainWindow::clearRegions()
 {
     regions.clear();
     region->clear();
-    region->addItem("All nodes in interval");
+    region->addItem(tr("All nodes in interval"));
 }
 
 void MainWindow::findRegions()
@@ -255,10 +291,10 @@ void MainWindow::findRegions()
         double x = 0;
         for (auto index : nodes)
             x += current.volume.points[index].x();
-        region->addItem(QString("%1: X=%2 (%3)").arg(region->count()).arg(x / nodes.size(), 0, 'g', 4)
+        region->addItem(tr("%1: X=%2 (%3)").arg(region->count()).arg(x / nodes.size(), 0, 'g', 4)
                         .arg(nodes.size()));
     }
-    statusBar()->showMessage(QString("Found %1 connected regions in the open Z interval").arg(regions.size()), 5000);
+    statusBar()->showMessage(tr("Found %1 connected regions in the open Z interval").arg(regions.size()), 5000);
 }
 
 std::span<const std::size_t> MainWindow::selectedRegion() const
@@ -271,7 +307,7 @@ std::span<const std::size_t> MainWindow::selectedRegion() const
 
 void MainWindow::openFile()
 {
-    const auto path = QFileDialog::getOpenFileName(this, "Open mesh", {}, "Meshes (*.vtu *.vtp *.stl)");
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open mesh"), {}, tr("Meshes (*.vtu *.vtp *.stl)"));
     if (!path.isEmpty())
         loadFile(path);
 }
@@ -282,7 +318,7 @@ void MainWindow::loadFile(const QString& path)
     const auto error = bio::readMesh(path.toStdString(), mesh);
     if (!error.empty())
     {
-        QMessageBox::warning(this, "Open mesh", QString::fromStdString(error));
+        QMessageBox::warning(this, tr("Open mesh"), translatedError(error));
         if (!current.data)
             loadSample();
         return;
@@ -297,17 +333,18 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
     clearRegions();
     editCage->setChecked(false);
     history.clear();
-    current = std::move(mesh);
 #ifdef BIOVASCULAR_BUILD_MFEM
-    pressureSample.reset();
-    solid->setEnabled(false);
+    tabs->setCurrentIndex(SolidPages::Mesh);
+    tabs->setTabEnabled(SolidPages::Calculation, false);
+    solid->invalidate();
 #endif
+    current = std::move(mesh);
     setWindowTitle(name + "[*] - BioVascular");
     // Keep at most 32 steps and target a 256 MiB coordinate history budget.
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
     history.setUndoLimit(bytes ? int(std::clamp<std::size_t>((256u << 20) / bytes, 1, 32)) : 1);
     const bool volume = !current.volume.cells.empty();
-    tools->parentWidget()->setVisible(volume);
+    dock->setVisible(volume);
     save->setEnabled(volume);
     editCage->setEnabled(volume);
     const auto* bounds = current.data->GetBounds();
@@ -320,11 +357,14 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 
 void MainWindow::refreshMesh(bool initial)
 {
+#ifdef BIOVASCULAR_BUILD_MFEM
+    tabs->setCurrentIndex(SolidPages::Mesh);
+#endif
     mapper->SetInputData(current.data);
     model->VisibilityOn();
-    statusBar()->showMessage(QString("%1 nodes   |   %2 cells   |   %3")
+    statusBar()->showMessage(tr("%1 nodes   |   %2 cells   |   %3")
         .arg(current.data->GetNumberOfPoints()).arg(current.data->GetNumberOfCells())
-        .arg(current.volume.cells.empty() ? "Surface" : "Tetrahedra"));
+        .arg(current.volume.cells.empty() ? tr("Surface") : tr("Tetrahedra")));
     quality.clear();
     highlight->VisibilityOff();
     model->GetProperty()->SetOpacity(1);
@@ -373,9 +413,7 @@ void MainWindow::refreshMesh(bool initial)
         originalVolume = volume;
     }
     histogram->setBins(bins, originalBins);
-    summary->setText(QString("<b>Min scaled J &nbsp; %1</b><br>"
-        "<font color='#d54545'>Negative %2</font> &nbsp; <font color='#9762cc'>Degenerate %3</font><br>"
-        "Volume &nbsp; %4 &nbsp; (original %5)")
+    summary->setText(tr("<b>Min scaled J &nbsp; %1</b><br><font color='#d54545'>Negative %2</font> &nbsp; <font color='#9762cc'>Degenerate %3</font><br>Volume &nbsp; %4 &nbsp; (original %5)")
         .arg(minimum, 0, 'g', 5).arg(negative).arg(flat).arg(volume, 0, 'g', 7).arg(originalVolume, 0, 'g', 7));
     filterCells();
 }
@@ -391,7 +429,7 @@ void MainWindow::filterCells()
     const int rows = static_cast<int>(std::min<std::size_t>(hits.size(), 100));
     std::partial_sort(hits.begin(), hits.begin() + rows, hits.end(),
         [this](std::size_t a, std::size_t b) { return quality[a].scaledJacobian < quality[b].scaledJacobian; });
-    count->setText(QString("%1 matched    |    Worst %2 shown").arg(hits.size()).arg(rows));
+    count->setText(tr("%1 matched    |    Worst %2 shown").arg(hits.size()).arg(rows));
     table->clearSelection();
     table->setRowCount(rows);
     for (int row = 0; row < rows; ++row)
@@ -450,7 +488,7 @@ void MainWindow::applyReduction()
     const auto error = bio::narrowTube(current.volume, settings, next);
     if (!error.empty())
     {
-        QMessageBox::warning(this, "Change rejected", QString::fromStdString(error));
+        QMessageBox::warning(this, tr("Change rejected"), translatedError(error));
         return;
     }
     commitPoints(std::move(next.points));
@@ -462,12 +500,12 @@ void MainWindow::commitPoints(bio::Positions points)
     const auto nodes = selectedRegion();
     const double before = bio::sectionArea(current.volume, current.volume.points, z, nodes);
     const double after = bio::sectionArea(current.volume, points, z, nodes);
-    const QString change = before > 0 ? QString::number(100 * (after / before - 1), 'f', 2) + "%" : "N/A";
-    section->setText(QString("Area at Z=%1 (units^2)\n%2 -> %3  (%4)")
+    const QString change = before > 0 ? QString::number(100 * (after / before - 1), 'f', 2) + "%" : tr("N/A");
+    section->setText(tr("Area at Z=%1 (units^2)\n%2 -> %3  (%4)")
         .arg(z).arg(before).arg(after).arg(change));
 #ifdef BIOVASCULAR_BUILD_MFEM
-    if (pressureSample)
-        section->setText("Wall " + section->text());
+    if (solid->isHollow() && tabs->isTabEnabled(SolidPages::Calculation))
+        section->setText(tr("Wall %1").arg(section->text()));
 #endif
     history.push(new MoveNodes(current.volume.points, std::move(points)));
     current.data = bio::makeGrid(current.volume);
@@ -501,8 +539,8 @@ bool MainWindow::confirmReplacement()
 {
     if (history.isClean())
         return true;
-    const auto answer = QMessageBox::question(this, "Unsaved geometry",
-        "Export the edited geometry and IDs before continuing?",
+    const auto answer = QMessageBox::question(this, tr("Unsaved geometry"),
+        tr("Export the edited geometry and IDs before continuing?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
     return answer == QMessageBox::Discard || (answer == QMessageBox::Save && exportMesh());
 }
@@ -522,14 +560,14 @@ void MainWindow::toggleCage(bool enabled)
         if (!cage.bind(current.volume.points, start->value(), end->value(), selectedRegion()))
         {
             editCage->setChecked(false);
-            statusBar()->showMessage("Choose a Z interval containing movable nodes", 5000);
+            statusBar()->showMessage(tr("Choose a Z interval containing movable nodes"), 5000);
             return;
         }
         table->clearSelection();
         controls = cage.plane(1);
         cageView.show(cage);
         renderer->ResetCameraClippingRange();
-        statusBar()->showMessage("Drag a white control. Release to check quality and commit.");
+        statusBar()->showMessage(tr("Drag a white control. Release to check quality and commit."));
     }
     else
     {
@@ -573,7 +611,7 @@ void MainWindow::finishCage()
         cageView.setControls(controls);
         current.data = bio::makeGrid(current.volume);
         refreshMesh();
-        statusBar()->showMessage("Rejected: " + QString::fromStdString(error));
+        statusBar()->showMessage(tr("Rejected: %1").arg(translatedError(error)));
         return;
     }
     controls = proposed;
@@ -582,12 +620,12 @@ void MainWindow::finishCage()
 
 bool MainWindow::exportMesh()
 {
-    const auto path = QFileDialog::getSaveFileName(this, "Export geometry and IDs only", "mesh.vtu", "VTU (*.vtu)");
+    const auto path = QFileDialog::getSaveFileName(this, tr("Export geometry and IDs only"), "mesh.vtu", "VTU (*.vtu)");
     if (path.isEmpty())
         return false;
     if (!path.endsWith(".vtu", Qt::CaseInsensitive))
     {
-        QMessageBox::warning(this, "Export", "Choose a file ending in .vtu");
+        QMessageBox::warning(this, tr("Export"), tr("Choose a file ending in .vtu"));
         return false;
     }
     return saveGeometry(path);
@@ -602,7 +640,7 @@ bool MainWindow::saveGeometry(const QString& path)
     writer->WriteToOutputStringOn();
     if (!writer->Write() || writer->GetErrorCode())
     {
-        QMessageBox::warning(this, "Export", "Could not encode mesh");
+        QMessageBox::warning(this, tr("Export"), tr("Could not encode mesh"));
         return false;
     }
     const auto bytes = writer->GetOutputString();
@@ -610,10 +648,10 @@ bool MainWindow::saveGeometry(const QString& path)
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes.data(), bytes.size()) != qint64(bytes.size())
         || !file.commit())
     {
-        QMessageBox::warning(this, "Export", file.errorString());
+        QMessageBox::warning(this, tr("Export"), file.errorString());
         return false;
     }
     history.setClean();
-    statusBar()->showMessage("Exported geometry and IDs to " + path, 5000);
+    statusBar()->showMessage(tr("Exported geometry and IDs to %1").arg(path), 5000);
     return true;
 }

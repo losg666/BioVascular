@@ -1,10 +1,12 @@
 #pragma once
 #include "QtCompat.h"
+#include <QCoreApplication>
 #include <QWidget>
 #include <array>
 
 class QualityHistogram : public QWidget
 {
+    Q_DECLARE_TR_FUNCTIONS(QualityHistogram)
 public:
     using Bins = std::array<std::size_t, 5>;
     explicit QualityHistogram(QWidget* parent = nullptr);

@@ -1,0 +1,574 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+    <name>MainWindow</name>
+    <message>
+        <location filename="../app/MainWindow.cpp" line="+80"/>
+        <location line="+36"/>
+        <source>Mesh</source>
+        <translation>网格</translation>
+    </message>
+    <message>
+        <location line="-34"/>
+        <source>Open...</source>
+        <translation>打开...</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tube sample</source>
+        <translation>直管算例</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Branch sample</source>
+        <translation>分叉管算例</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Export VTU...</source>
+        <translation>导出 VTU...</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Undo</source>
+        <translation>撤销</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Redo</source>
+        <translation>重做</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Reset view</source>
+        <translation>重置视图</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Edit cage</source>
+        <translation>编辑控制笼</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Tetrahedral mesh</source>
+        <translation>四面体网格</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Inner radius</source>
+        <translation>内半径</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Wall thickness</source>
+        <translation>壁厚</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Create hollow tube</source>
+        <translation>创建空心管</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Show scaled J below</source>
+        <translation>筛选缩放雅可比低于</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>ID</source>
+        <translation>编号</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Scaled J</source>
+        <translation>缩放雅可比</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Volume</source>
+        <translation>体积</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Edge ratio</source>
+        <translation>边长比</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>&lt;b&gt;Local narrowing along Z&lt;/b&gt;</source>
+        <translation>&lt;b&gt;沿 Z 轴局部收窄&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Find regions</source>
+        <translation>查找连通区域</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Start Z</source>
+        <translation>起始 Z</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>End Z</source>
+        <translation>终止 Z</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Radius reduction</source>
+        <translation>半径缩小比例</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Minimum |scaled J|</source>
+        <translation>缩放雅可比绝对值下限</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Apply narrowing</source>
+        <translation>应用收窄</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>Synthetic tube</source>
+        <translation>合成直管</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Hollow tube</source>
+        <translation>空心管</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>Synthetic bifurcation</source>
+        <translation>合成分叉管</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>All nodes in interval</source>
+        <translation>区间内全部节点</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>%1: X=%2 (%3)</source>
+        <translation>区域 %1：X 均值 %2（%3 个节点）</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Found %1 connected regions in the open Z interval</source>
+        <translation>在 Z 开区间内找到 %1 个连通区域</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <location line="+11"/>
+        <source>Open mesh</source>
+        <translation>打开网格</translation>
+    </message>
+    <message>
+        <location line="-11"/>
+        <source>Meshes (*.vtu *.vtp *.stl)</source>
+        <translation>网格文件 (*.vtu *.vtp *.stl)</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>%1 nodes   |   %2 cells   |   %3</source>
+        <translation>%1 个节点   |   %2 个单元   |   %3</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Surface</source>
+        <translation>表面网格</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Tetrahedra</source>
+        <translation>四面体网格</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>&lt;b&gt;Min scaled J &amp;nbsp; %1&lt;/b&gt;&lt;br&gt;&lt;font color=&apos;#d54545&apos;&gt;Negative %2&lt;/font&gt; &amp;nbsp; &lt;font color=&apos;#9762cc&apos;&gt;Degenerate %3&lt;/font&gt;&lt;br&gt;Volume &amp;nbsp; %4 &amp;nbsp; (original %5)</source>
+        <translation>&lt;b&gt;最小缩放雅可比 &amp;nbsp; %1&lt;/b&gt;&lt;br&gt;&lt;font color=&apos;#d54545&apos;&gt;负值单元 %2&lt;/font&gt; &amp;nbsp; &lt;font color=&apos;#9762cc&apos;&gt;退化单元 %3&lt;/font&gt;&lt;br&gt;体积 &amp;nbsp; %4 &amp;nbsp;（初始值 %5）</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>%1 matched    |    Worst %2 shown</source>
+        <translation>共 %1 个单元符合条件，显示质量最差的 %2 个</translation>
+    </message>
+    <message>
+        <location line="+59"/>
+        <source>Change rejected</source>
+        <translation>未能应用修改</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>N/A</source>
+        <translation>不适用</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Area at Z=%1 (units^2)
+%2 -&gt; %3  (%4)</source>
+        <translation>Z=%1 处的截面积（平方单位）
+%2 → %3（%4）</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Wall %1</source>
+        <translation>管壁：%1</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Unsaved geometry</source>
+        <translation>几何修改尚未保存</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Export the edited geometry and IDs before continuing?</source>
+        <translation>是否在继续前导出修改后的几何和编号？</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Choose a Z interval containing movable nodes</source>
+        <translation>请选择包含可移动节点的 Z 区间</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Drag a white control. Release to check quality and commit.</source>
+        <translation>拖动白色控制点，松开后检查网格质量并提交修改。</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Rejected: %1</source>
+        <translation>修改已撤回：%1</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Export geometry and IDs only</source>
+        <translation>仅导出几何和编号</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+15"/>
+        <location line="+8"/>
+        <source>Export</source>
+        <translation>导出</translation>
+    </message>
+    <message>
+        <location line="-23"/>
+        <source>Choose a file ending in .vtu</source>
+        <translation>请选择扩展名为 .vtu 的文件</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Could not encode mesh</source>
+        <translation>无法对网格进行编码</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Exported geometry and IDs to %1</source>
+        <translation>几何和编号已导出到 %1</translation>
+    </message>
+</context>
+<context>
+    <name>MeshError</name>
+    <message>
+        <location filename="../app/Translation.cpp" line="+26"/>
+        <source>Below quality limit at cell %1</source>
+        <translation>单元 %1 的质量低于下限</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Clamp one end of the tube</source>
+        <translation>请固定管道的一端</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Could not read a nonempty mesh</source>
+        <translation>未能读取有效网格，文件可能为空</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Degenerate cell %1</source>
+        <translation>单元 %1 已退化</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Duplicate cell ID %1</source>
+        <translation>单元编号 %1 重复</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Duplicate connectivity in cell %1</source>
+        <translation>单元 %1 的连接关系重复</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Duplicate node ID %1</source>
+        <translation>节点编号 %1 重复</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Elasticity solve did not converge</source>
+        <translation>弹性力学求解未收敛</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Empty tetrahedral mesh</source>
+        <translation>四面体网格为空</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected a VTU, VTP or STL file</source>
+        <translation>请选择 VTU、VTP 或 STL 文件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected a linear tetrahedron at cell %1</source>
+        <translation>单元 %1 应为线性四面体</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected a positive bore radius and nonnegative pressure</source>
+        <translation>内半径必须大于零，内压不能为负</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected degree &gt;= 0 and u in [0, 1]</source>
+        <translation>次数应为非负数，u 应在 [0, 1] 范围内</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected one integer ID per node and cell</source>
+        <translation>每个节点和单元均应有一个整数编号</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected positive finite radius and wall thickness</source>
+        <translation>内半径和壁厚必须为有限正数</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>ID count does not match mesh size</source>
+        <translation>编号数量与网格规模不匹配</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid connectivity at cell index %1</source>
+        <translation>索引为 %1 的单元连接关系无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid deformation size or quality limit</source>
+        <translation>变形数据长度或质量下限无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid material or traction</source>
+        <translation>材料参数或面力无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid node index in cell %1</source>
+        <translation>单元 %1 中的节点索引无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid radius reduction</source>
+        <translation>半径缩小比例无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid section coordinates</source>
+        <translation>截面坐标无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid tetrahedron %1</source>
+        <translation>四面体单元 %1 无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Mesh exceeds MFEM index range</source>
+        <translation>网格规模超出 MFEM 索引范围</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No movable nodes in this interval</source>
+        <translation>此区间内没有可移动节点</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Non-finite coordinates</source>
+        <translation>坐标中存在非有限值</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Non-finite coordinates at node %1</source>
+        <translation>节点 %1 的坐标中存在非有限值</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Non-finite point at index %1</source>
+        <translation>索引为 %1 的点坐标中存在非有限值</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Orientation change at cell %1</source>
+        <translation>单元 %1 发生翻转</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Repeated node in cell %1</source>
+        <translation>单元 %1 中存在重复节点</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tube boundary groups do not match the requested geometry</source>
+        <translation>管道边界分组与指定的几何不匹配</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tube topology changed since creation</source>
+        <translation>管道拓扑已改变，无法与初始网格对应</translation>
+    </message>
+</context>
+<context>
+    <name>QualityHistogram</name>
+    <message>
+        <location filename="../app/QualityHistogram.cpp" line="+26"/>
+        <source>Positive scaled J    |    Tick = original</source>
+        <translation>缩放雅可比正值分布    |    竖线表示初始值</translation>
+    </message>
+</context>
+<context>
+    <name>SolidPages</name>
+    <message>
+        <location filename="../app/SolidPages.cpp" line="+48"/>
+        <source>Calculation</source>
+        <translation>计算</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>&lt;b&gt;Material and loading&lt;/b&gt;</source>
+        <translation>&lt;b&gt;材料与载荷&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Young&apos;s modulus</source>
+        <translation>杨氏模量</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Poisson ratio</source>
+        <translation>泊松比</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Inlet (min Z)</source>
+        <translation>入口（Z 最小端）</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Outlet (max Z)</source>
+        <translation>出口（Z 最大端）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fixed XYZ</source>
+        <translation>三向固定端</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Solve</source>
+        <translation>求解</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Results</source>
+        <translation>结果</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>&lt;b&gt;Full-load results&lt;/b&gt;</source>
+        <translation>&lt;b&gt;满载结果&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Current geometry</source>
+        <translation>当前几何</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Original geometry</source>
+        <translation>初始几何</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Displacement magnitude</source>
+        <translation>位移模</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>von Mises stress</source>
+        <translation>von Mises 等效应力</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Deformation scale   </source>
+        <translation>变形显示倍率   </translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+158"/>
+        <source>Animate deformation</source>
+        <translation>播放变形动画</translation>
+    </message>
+    <message>
+        <location line="-133"/>
+        <source>Internal pressure</source>
+        <translation>内压</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Axial traction</source>
+        <translation>轴向面力</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Both ends fixed XYZ. Pressure on the inner wall only. The outer wall is free.</source>
+        <translation>两端沿 X、Y、Z 方向固定，内壁承受压力，外壁自由。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Opposite end loaded, wall free. Positive pulls, negative compresses.</source>
+        <translation>另一端承受轴向面力，侧壁自由。正值表示拉伸，负值表示压缩。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Use the same stress unit for E and the applied load.</source>
+        <translation>杨氏模量与载荷请使用相同的应力单位。</translation>
+    </message>
+    <message>
+        <location line="+67"/>
+        <source>Peak values     Original  -&gt;  Current
+Displacement   %1  -&gt;  %2
+von Mises         %3  -&gt;  %4</source>
+        <translation>峰值对比     初始 → 当前
+最大位移     %1 → %2
+最大等效应力     %3 → %4</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Max displacement   %1 (length)
+Max von Mises   %2 (stress)</source>
+        <translation>最大位移   %1（长度单位）
+最大等效应力   %2（应力单位）</translation>
+    </message>
+    <message>
+        <location line="+43"/>
+        <source>Stop animation</source>
+        <translation>停止动画</translation>
+    </message>
+</context>
+</TS>

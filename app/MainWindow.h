@@ -1,9 +1,10 @@
 #pragma once
 
 #include "QtCompat.h"
+#include <QCoreApplication>
 #ifdef BIOVASCULAR_BUILD_MFEM
-#include "PressureSample.h"
-#include <optional>
+class SolidPages;
+class QTabWidget;
 #endif
 
 #include "VtkMesh.h"
@@ -26,6 +27,7 @@ class vtkGenericOpenGLRenderWindow;
 
 class MainWindow : public QMainWindow
 {
+    Q_DECLARE_TR_FUNCTIONS(MainWindow)
 public:
     MainWindow();
     ~MainWindow() override;
@@ -70,13 +72,15 @@ private:
 
     QAction* editCage;
 #ifdef BIOVASCULAR_BUILD_MFEM
-    void openSolid();
-    void openPressure();
-    QAction* solid;
-    std::optional<PressureSample> pressureSample;
+    void createHollowTube();
+    void changePage(int page);
+    QTabWidget* tabs;
+    SolidPages* solid;
+    QDoubleSpinBox *radius, *thickness;
 #endif
     class QPushButton* apply;
     QAction* save;
+    class QDockWidget* dock;
     QWidget* tools;
     QLabel* summary;
     QLabel* section;

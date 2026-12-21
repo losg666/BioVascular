@@ -23,7 +23,7 @@ void QualityHistogram::paintEvent(QPaintEvent*)
     const auto peak = std::max({std::size_t(1), *std::max_element(current.begin(), current.end()),
                                 *std::max_element(original.begin(), original.end())});
     painter.setPen(palette().windowText().color());
-    painter.drawText(0, 0, width(), line, Qt::AlignVCenter, "Positive scaled J    |    Tick = original");
+    painter.drawText(0, 0, width(), line, Qt::AlignVCenter, tr("Positive scaled J    |    Tick = original"));
     for (int i = 0; i < 5; ++i)
     {
         const int y = (i + 1) * line;

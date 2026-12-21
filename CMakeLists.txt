@@ -61,11 +61,25 @@ if(BIOVASCULAR_BUILD_DESKTOP)
         CommonCore CommonDataModel GUISupportQt InteractionStyle RenderingCore RenderingOpenGL2
         IOGeometry IOXML InteractionWidgets ${solid_vtk}
     )
-    find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets)
+    find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets LinguistTools)
+    set(catalog "${CMAKE_CURRENT_SOURCE_DIR}/translations/BioVascular_zh_CN.ts")
+    set(qm "${CMAKE_CURRENT_BINARY_DIR}/BioVascular_zh_CN.qm")
+    configure_file(translations/BioVascular.qrc BioVascular.qrc COPYONLY)
+    add_custom_target(update_translations
+        COMMAND Qt${VTK_QT_VERSION}::lupdate app -no-obsolete -locations relative -ts "${catalog}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+    add_custom_command(OUTPUT "${qm}"
+        COMMAND Qt${VTK_QT_VERSION}::lrelease "${catalog}" -qm "${qm}"
+        DEPENDS "${catalog}" VERBATIM)
+    add_custom_command(OUTPUT qrc_BioVascular.cpp
+        COMMAND Qt${VTK_QT_VERSION}::rcc -name BioVascular -o qrc_BioVascular.cpp BioVascular.qrc
+        DEPENDS "${qm}" "${CMAKE_CURRENT_BINARY_DIR}/BioVascular.qrc" VERBATIM)
+    add_library(BioVascularTranslations OBJECT qrc_BioVascular.cpp)
     add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
     target_include_directories(BioVascularIO PUBLIC io)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
+        app/Translation.h app/Translation.cpp
         app/CageView.h app/CageView.cpp
         app/MoveNodes.h app/MoveNodes.cpp
         app/QtCompat.h app/QualityHistogram.h app/QualityHistogram.cpp)
@@ -73,7 +87,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
     if(BIOVASCULAR_BUILD_MFEM)
-        target_sources(BioVascularUI PRIVATE app/SolidDialog.cpp app/SolidDialog.h app/PressureSample.h)
+        target_sources(BioVascularUI PRIVATE app/SolidPages.cpp app/SolidPages.h)
         target_compile_definitions(BioVascularUI PUBLIC BIOVASCULAR_BUILD_MFEM)
         target_link_libraries(BioVascularUI PRIVATE BioVascularSolid)
         get_target_property(mfem_type mfem TYPE)
@@ -82,7 +96,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
                 copy_if_different "$<TARGET_FILE:mfem>" "$<TARGET_FILE_DIR:BioVascular>")
         endif()
     endif()
-    target_link_libraries(BioVascular PRIVATE BioVascularUI)
+    target_link_libraries(BioVascular PRIVATE BioVascularUI BioVascularTranslations)
     vtk_module_autoinit(TARGETS BioVascularUI BioVascular MODULES ${VTK_LIBRARIES})
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT BioVascular)
     set_property(TARGET BioVascular PROPERTY VS_DEBUGGER_ENVIRONMENT
@@ -120,7 +134,8 @@ if(BUILD_TESTING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>")
         if(BIOVASCULAR_TEST_DESKTOP)
             add_executable(DesktopTests tests/TestDesktop.cpp)
-            target_link_libraries(DesktopTests PRIVATE BioVascularUI GTest::gtest)
+            target_compile_options(DesktopTests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+            target_link_libraries(DesktopTests PRIVATE BioVascularUI BioVascularTranslations GTest::gtest)
             vtk_module_autoinit(TARGETS DesktopTests MODULES ${VTK_LIBRARIES})
             add_test(NAME Desktop COMMAND DesktopTests)
             set_tests_properties(Desktop PROPERTIES TIMEOUT 45 ENVIRONMENT_MODIFICATION

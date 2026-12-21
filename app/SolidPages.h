@@ -1,8 +1,11 @@
 #pragma once
 #include "QtCompat.h"
+#include <QCoreApplication>
 #include "TubeElasticity.h"
-#include "PressureSample.h"
-#include <QDialog>
+#include <QObject>
+
+class QTabWidget;
+class vtkActor;
 #include <QTimer>
 #include <vtkNew.h>
 #include <vtkSmartPointer.h>
@@ -12,42 +15,43 @@ class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class vtkDataSetMapper;
-class vtkGenericOpenGLRenderWindow;
 class vtkPointSet;
 class vtkRenderer;
 class vtkScalarBarActor;
 
-class SolidDialog final : public QDialog
+class SolidPages final : public QObject
 {
+    Q_DECLARE_TR_FUNCTIONS(SolidPages)
 public:
-    // Without a source mesh, create the independent hollow-tube pressure sample.
-    explicit SolidDialog(QWidget* parent, const bio::MeshData* mesh = nullptr,
-                         const PressureSample* sample = nullptr);
-    PressureSample pressureSample() const;
-    ~SolidDialog() override;
+    enum Page { Mesh, Calculation, Results };
+    SolidPages(QTabWidget* tabs, vtkRenderer* renderer, const bio::MeshData& source);
+    ~SolidPages() override;
+    void configure(double innerRadius);
+    void invalidate();
+    void displayResults(bool visible);
+    bool isHollow() const { return initialRadius > 0; }
 
 private:
-    void invalidate();
-    void rebuildTube();
     void solve();
     void showField();
     void showFrame();
     void animate(bool playing);
     void advance();
 
-    bio::MeshData source;
+    QTabWidget* tabs;
+    const bio::MeshData& source;
     bio::ElasticResult result;
     bio::MeshData original;
     bio::ElasticResult baseline;
     QComboBox* geometry = nullptr;
     double initialRadius = 0;
     vtkSmartPointer<vtkPointSet> grid;
-    vtkNew<vtkGenericOpenGLRenderWindow> window;
-    vtkNew<vtkRenderer> renderer;
+    vtkRenderer* renderer;
+    vtkNew<vtkActor> actor;
     vtkNew<vtkDataSetMapper> mapper;
     vtkNew<vtkScalarBarActor> legend;
     QDoubleSpinBox *young, *poisson, *traction, *scale;
-    QDoubleSpinBox *radius = nullptr, *thickness = nullptr;
+    QLabel *clampLabel, *loadLabel, *description, *message;
     QComboBox *clamp = nullptr, *field;
     QLabel* summary;
     QPushButton* play;
