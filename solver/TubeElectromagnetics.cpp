@@ -41,6 +41,14 @@ ElectromagneticResult solveElectromagnetics(const MeshData& lumen,
     mfem::GridFunction phi(&scalar);
     phi = 0.0;
     mfem::Array<int> reference({0});
+    // Branch cross-section centres are appended after all radial nodes.
+    if (!lumen.branchPorts.empty())
+        for (int i = mesh.GetNV() - 1; i >= 0; --i)
+            if (lumen.branchPorts[i] == BranchPort::Inlet)
+            {
+                reference[0] = i;
+                break;
+            }
     mfem::SparseMatrix matrix;
     mfem::Vector x, b;
     laplace.FormLinearSystem(reference, phi, rhs, matrix, x, b);

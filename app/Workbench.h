@@ -10,6 +10,8 @@ class QVBoxLayout;
 class vtkRenderer;
 class QStatusBar;
 class QToolBar;
+class QComboBox;
+class QPushButton;
 
 enum class MeshOrigin { Other, Tube, Branch };
 
@@ -34,6 +36,8 @@ struct WorkbenchContext
     QStatusBar* status;
     QToolBar* toolbar;
     const QString& areaFormat;
+    QComboBox* modelType;
+    QPushButton* createModel;
 };
 
 // Qt shares a plugin instance across windows. Each window owns its own workbench.
@@ -54,5 +58,5 @@ public:
     virtual std::unique_ptr<Workbench> create(const WorkbenchContext& context) = 0;
 };
 
-#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.0"
+#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.2"
 Q_DECLARE_INTERFACE(WorkbenchPlugin, WorkbenchPlugin_iid)

@@ -29,6 +29,9 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
     if (reference && (reference->nodeIds != source.nodeIds || reference->cells != source.cells
                       || reference->points.size() != source.points.size()))
         throw std::invalid_argument("Tube topology changed since creation");
+    const auto& ports = source.branchPorts;
+    if ((!ports.empty() && ports.size() != source.points.size()) || (reference && reference->branchPorts != ports))
+        throw std::invalid_argument("Invalid branch boundary tags");
     const auto& initial = reference ? reference->points : source.points;
     mfem::Mesh mesh(3, int(source.points.size()), int(source.cells.size()));
     double low = initial.front().z(), high = low;
@@ -52,6 +55,18 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
     for (int i = 0; i < mesh.GetNBE(); ++i)
     {
         mesh.GetBdrElementVertices(i, face);
+        if (!ports.empty())
+        {
+            // Wall vertices are stored as inner, middle, outer triples, including at the junction.
+            const auto port = ports[face[0]];
+            if (port != BranchPort::None && ports[face[1]] == port && ports[face[2]] == port)
+                mesh.SetBdrAttribute(i, port == BranchPort::Inlet ? Inlet :
+                                        port == BranchPort::Left ? Outlet : RightOutlet);
+            else
+                mesh.SetBdrAttribute(i, innerRadius > 0 && face[0]%3 == 0 && face[1]%3 == 0 &&
+                                       face[2]%3 == 0 ? InnerWall : Wall);
+            continue;
+        }
         bool inlet = true, outlet = true, inner = innerRadius > 0;
         for (int v : face)
         {
@@ -64,7 +79,7 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
         mesh.SetBdrAttribute(i, inlet ? Inlet : outlet ? Outlet : inner ? InnerWall : Wall);
     }
     mesh.SetAttributes();
-    if (mesh.bdr_attributes.Size() != (innerRadius > 0 ? 4 : 3))
+    if (mesh.bdr_attributes.Size() != 3 + (innerRadius > 0) + !ports.empty())
         throw std::invalid_argument("Tube boundary groups do not match the requested geometry");
     return mesh;
 }
@@ -103,6 +118,8 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
     if (innerRadius > 0)
     {
         fixed[Inlet - 1] = fixed[Outlet - 1] = 1;
+        if (!source.branchPorts.empty())
+            fixed[RightOutlet - 1] = 1;
         loaded[InnerWall - 1] = 1;
         // The solid's outward normal points into the lumen. Pressure acts against it.
         mfem::Coefficient& loadPressure = nodalPressure ? static_cast<mfem::Coefficient&>(distributed) : pressure;

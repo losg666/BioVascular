@@ -4,9 +4,9 @@ namespace mfem { class Mesh; }
 
 namespace bio
 {
-enum TubeBoundary { Inlet = 1, Outlet = 2, Wall = 3, InnerWall = 4 };
+enum TubeBoundary { Inlet = 1, Outlet = 2, Wall = 3, InnerWall = 4, RightOutlet = 5 };
 
-// For conforming tubes capped at the minimum and maximum Z planes.
+// Generated bifurcations have tagged caps. Straight templates use the Z planes.
 mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius = 0,
                         const MeshData* reference = nullptr);
 struct ElasticResult

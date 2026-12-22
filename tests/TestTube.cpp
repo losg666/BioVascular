@@ -8,6 +8,54 @@
 #include "MeshQuality.h"
 #include <gtest/gtest.h>
 #include <numbers>
+#include <map>
+#include <algorithm>
+
+TEST(Branch, HollowJunction)
+{
+    for (double angle : {30., 75., 150.})
+    {
+        const auto mesh = bio::makeHollowBranch(1, 0.7, 0.2, angle);
+        ASSERT_TRUE(bio::validateMesh(mesh).empty());
+        std::map<std::array<std::size_t, 3>, int> faces;
+        for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+        {
+            ASSERT_GT(bio::jacobianDeterminant(mesh.tetrahedron(i)), 0) << angle << " cell " << i;
+            const auto& cell = mesh.cells[i];
+            for (int j = 0; j < 4; ++j)
+            {
+                std::array face{cell[j], cell[(j+1)%4], cell[(j+2)%4]};
+                std::sort(face.begin(), face.end());
+                ASSERT_LE(++faces[face], 2);
+            }
+        }
+        // Only the lumen, exterior and three annular ends may be exposed.
+        int exposed = 0;
+        for (const auto& face : faces)
+            exposed += face.second == 1;
+        EXPECT_EQ(exposed, 3 * 24 * 2 * (2 * 12 + 2));
+
+        const auto lumen = bio::makeBranchLumen(mesh);
+        ASSERT_TRUE(bio::validateMesh(lumen).empty());
+        // Each exposed inner wall triangle must have exactly one fluid neighbour.
+        for (const auto& cell : lumen.cells)
+            for (int j = 0; j < 4; ++j)
+            {
+                std::array face{cell[j], cell[(j+1)%4], cell[(j+2)%4]};
+                if (face[0] >= mesh.points.size() || face[1] >= mesh.points.size() || face[2] >= mesh.points.size()
+                    || face[0]%3 != 2 || face[1]%3 != 2 || face[2]%3 != 2)
+                    continue;
+                for (auto& node : face)
+                    node -= 2;
+                std::sort(face.begin(), face.end());
+                ASSERT_EQ(faces[face], 1);
+                ++faces[face];
+                --exposed;
+            }
+        EXPECT_EQ(exposed, 3 * 24 * 2 * (12 + 2));
+    }
+    EXPECT_THROW(bio::makeHollowBranch(1, 0, 0.2, 60), std::invalid_argument);
+}
 
 TEST(Tube, ConformingPrisms)
 {

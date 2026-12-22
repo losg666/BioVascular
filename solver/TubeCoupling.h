@@ -13,7 +13,7 @@ struct CoupledResult
 };
 
 CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference, double radius,
-                               double young, double poisson, double inlet, double outlet,
+                               double young, double poisson, double inlet, OutletPressures outlet,
                                double viscosity, double density, const MagneticField& magnetic = {},
                                SolveProgress* progress = nullptr);
 }

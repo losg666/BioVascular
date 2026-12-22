@@ -5,8 +5,71 @@
 #include <numbers>
 #include <mfem.hpp>
 #include "TubeSample.h"
+#include "BranchSample.h"
 #include "TubeMorph.h"
 #include <gtest/gtest.h>
+
+TEST(Bifurcation, PressureAndSplit)
+{
+    const auto wall = bio::makeHollowBranch(1, 0.7, 0.2, 75);
+    const auto elastic = bio::solvePressure(wall, 1, 1000, 0.3, 2, &wall);
+    ASSERT_GT(elastic.peaks()[0], 0);
+    for (std::size_t i = 0; i < wall.points.size(); ++i)
+        if (wall.branchPorts[i] != bio::BranchPort::None)
+            EXPECT_NEAR(elastic.displacement[i].norm(), 0, 1e-12);
+    const auto flow = bio::solveStokes(wall, 2, 1, 1);
+    EXPECT_GT(flow.leftFlow, 0);
+    EXPECT_NEAR(flow.leftFlow, flow.rightFlow, 0.01 * flow.inletFlow);
+    EXPECT_NEAR(flow.inletFlow, flow.leftFlow + flow.rightFlow, 1e-6 * flow.inletFlow);
+    ASSERT_EQ(flow.wettedFaces.size(), 3 * 24 * 12 * 2);
+    for (std::size_t i = 0; i < wall.points.size(); i += 3)
+    {
+        ASSERT_EQ(flow.lumen.points[i+2], wall.points[i]);
+        ASSERT_EQ(flow.wallPressure[i], flow.pressure[i+2]);
+        ASSERT_TRUE(flow.wallShear[i].allFinite());
+    }
+    const auto uneven = bio::solveStokes(wall, 2, {2, 1}, 1);
+    EXPECT_GT(uneven.rightFlow, uneven.leftFlow);
+    EXPECT_NEAR(uneven.outletFlow, uneven.inletFlow, 1e-6 * uneven.inletFlow);
+    const auto loaded = bio::solveWallPressure(wall, 1, 1000, 0.3, uneven.wallPressure, wall);
+    EXPECT_GT(loaded.peaks()[0], 0);
+
+    // A translated and sheared model no longer has a common Z plane at its ports.
+    auto edited = wall;
+    for (auto& x : edited.points)
+    {
+        x.z() += 0.03 * x.x();
+        x.x() += 0.4;
+    }
+    const auto moved = bio::solveStokes(edited, 2, {1.1, 1}, 1);
+    EXPECT_NEAR(moved.outletFlow, moved.inletFlow, 1e-6 * moved.inletFlow);
+    EXPECT_GT(bio::solveWallPressure(edited, 1, 1000, 0.3, moved.wallPressure, wall).peaks()[0], 0);
+    for (std::size_t i = 0; i < edited.points.size(); i += 3)
+    {
+        ASSERT_EQ(moved.lumen.points[i+2], edited.points[i]);
+        ASSERT_LT(moved.velocity[i+2].norm(), 1e-10);
+    }
+}
+
+TEST(Bifurcation, CouplingAndMagnetics)
+{
+    auto wall = bio::makeHollowBranch(1, 0.7, 0.2, 75);
+    for (auto& x : wall.points)
+        x *= 1e-3;
+    const auto solved = bio::solveCoupledTube(wall, wall, 0.001, 1.2e6, 0.45, 12000,
+                                              {11998.7, 11998.8}, 0.0035, 1050, {{3,0,0}, 0.7});
+    const auto& f = solved.flow;
+    EXPECT_GT(f.iterations, 1);
+    EXPECT_LT(f.residual, 1e-5);
+    EXPECT_GT(f.leftFlow, f.rightFlow);
+    EXPECT_NEAR(f.inletFlow, f.outletFlow, 1e-5 * f.inletFlow);
+    const auto em = bio::solveElectromagnetics(f.lumen, f.velocity, {3,0,0}, 0.7);
+    EXPECT_GT(em.joulePower, 0);
+    double work = 0;
+    for (std::size_t i = 0; i < f.velocity.size(); ++i)
+        work += f.velocity[i].dot(em.nodalForce[i]);
+    EXPECT_NEAR(work, -em.joulePower, 1e-7 * em.joulePower);
+}
 
 TEST(Electromagnetics, InsulatedPlugFlow)
 {
@@ -49,6 +112,62 @@ TEST(Electromagnetics, FieldReversalAndHeating)
         EXPECT_LT((forward.lorentzForce[i]-reverse.lorentzForce[i]).norm(), 1e-10);
         EXPECT_LT((twice.lorentzForce[i]-2*forward.lorentzForce[i]).norm(), 1e-10);
     }
+}
+
+TEST(Flow, Womersley)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    // R=1, L=6, mu=1, period=1, rho=2/pi give alpha=2. Relative to
+    // Poiseuille flux, H=8/(i alpha^2) [1-2 J1(z)/(z J0(z))], z^2=-i alpha^2.
+    constexpr double pi = std::numbers::pi;
+    constexpr double flux = pi/48;
+    double lastError = 1;
+    for (int steps : {8, 16, 32})
+    {
+        const bio::PulseSettings pulse{60, 1, 1.0/steps, 1, 1};
+        const auto frames = bio::solvePulsatile(tube, 0, 0, 1, 2/pi, pulse);
+        ASSERT_EQ(frames.size(), steps);
+        double error = 0;
+        for (const auto& f : frames)
+        {
+            EXPECT_NEAR(f.inletFlow, f.outletFlow, 1e-6 * flux);
+            // Compare only the late half-cycle to suppress the startup transient.
+            if (f.time > 0.5)
+            {
+                const double angle = 2*pi*f.time;
+                const double exact = 0.68979101845*std::sin(angle) - 0.45244606180*std::cos(angle);
+                error += std::pow(f.inletFlow/flux - exact, 2);
+            }
+        }
+        error = std::sqrt(2*error/steps);
+        std::cout << steps << " steps, normalized RMS error " << error << std::endl;
+        EXPECT_LT(error, lastError);
+        lastError = error;
+    }
+    EXPECT_LT(lastError, 0.08);
+}
+
+TEST(Flow, PulseSampling)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    bio::PulseSettings pulse{60, 0.5, 0.26, 2, 3};
+    const auto frames = bio::solvePulsatile(tube, 2, 1, 1, 1, pulse);
+    ASSERT_EQ(frames.size(), 3);
+    EXPECT_DOUBLE_EQ(frames.front().time, 0.75);
+    EXPECT_DOUBLE_EQ(frames.back().time, 2);
+    EXPECT_GT(frames.back().inletFlow, 0);
+    bio::SolveProgress state;
+    state.cancelled = true;
+    EXPECT_THROW(bio::solvePulsatile(tube, 2, 1, 1, 1, pulse, &state), std::runtime_error);
+    pulse.amplitude = 0;
+    pulse.cycles = 1;
+    pulse.saveEvery = 4;
+    const auto still = bio::solvePulsatile(tube, 2, 2, 1, 1, pulse);
+    ASSERT_EQ(still.size(), 1);
+    EXPECT_DOUBLE_EQ(still.front().inletFlow, 0);
+    EXPECT_DOUBLE_EQ(still.front().pressure.front(), 2);
+    pulse.saveEvery = 0;
+    EXPECT_THROW(bio::solvePulsatile(tube, 2, 1, 1, 1, pulse), std::invalid_argument);
 }
 
 TEST(Flow, PoiseuilleAndCoupling)

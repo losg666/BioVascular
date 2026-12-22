@@ -14,6 +14,8 @@ class vtkActor;
 class QComboBox;
 class SolveDialog;
 class QLineEdit;
+class QSpinBox;
+class QSlider;
 class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
@@ -33,19 +35,28 @@ public:
     bool activatePage(int page) override;
 
 private:
-    void createHollowTube();
+    void createHollowModel();
     void configure(double innerRadius);
     void invalidate();
     void displayResults(bool visible);
     bool isHollow() const { return initialRadius > 0; }
 
     void updateMode();
+    bio::OutletPressures outletPressures() const;
     bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference,
                                      const bio::MagneticField& magnet, SolveDialog& progress, const QString& title);
     void scan();
     bio::MagneticField magneticInput() const;
     void addElectricFields();
     void solve();
+    void solvePulse();
+    void drawPulse();
+    QWidget* pulsePanel;
+    QDoubleSpinBox *heartRate, *amplitude, *maxStep;
+    QSpinBox *cycles, *saveEvery;
+    QSlider* timeSlider;
+    QLabel* curve;
+    std::vector<bio::FlowResult> frames;
     void clearElectric();
     void solveElectric();
     void showField();
@@ -54,8 +65,8 @@ private:
     void advance();
 
     WorkbenchHost& host;
-    QComboBox* profile;
-    QDoubleSpinBox *radius, *thickness;
+    QComboBox *modelType, *profile;
+    QDoubleSpinBox *radius, *thickness, *branchRadius, *branchAngle;
     bio::MeshData boundaryReference;
     int calculationPage, resultsPage;
     QTabWidget* tabs;
@@ -73,8 +84,8 @@ private:
     QPushButton* scanButton;
     QLineEdit* strengths;
     QComboBox* mode;
-    QDoubleSpinBox *outlet, *viscosity, *density;
-    QLabel *outletLabel, *viscosityLabel, *densityLabel;
+    QDoubleSpinBox *outlet, *rightOutlet, *viscosity, *density;
+    QLabel *outletLabel, *rightOutletLabel, *viscosityLabel, *densityLabel;
     QComboBox* geometry = nullptr;
     double initialRadius = 0;
     vtkSmartPointer<vtkPointSet> grid;

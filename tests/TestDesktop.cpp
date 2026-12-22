@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include <QElapsedTimer>
+#include <QSlider>
 #ifdef BIOVASCULAR_BUILD_MFEM
 #include "MagneticScan.h"
 #include <QLineEdit>
@@ -52,7 +54,7 @@ TEST(Desktop, WorkbenchPerWindow)
     EXPECT_TRUE(tabs->isTabEnabled(2));
 #else
     EXPECT_EQ(tabs->count(), 2);
-    EXPECT_FALSE(first.findChild<QPushButton*>("createHollowTube"));
+    EXPECT_EQ(first.findChild<QComboBox*>("modelType")->count(), 2);
 #endif
 }
 
@@ -261,9 +263,8 @@ TEST(Desktop, EditAndExportOneOutlet)
 {
     MainWindow window;
     window.show();
-    for (auto* action : window.findChildren<QAction*>())
-        if (action->text() == "分叉管算例")
-            action->trigger();
+    window.findChild<QComboBox*>("modelType")->setCurrentIndex(1);
+    window.findChild<QPushButton*>("createModel")->click();
     QApplication::processEvents();
     auto* region = window.findChild<QComboBox*>("meshRegion");
     auto* apply = window.findChild<QPushButton*>("applyReduction");
@@ -301,7 +302,7 @@ TEST(Desktop, HollowFullLengthReduction)
     MainWindow window;
     window.show();
     window.loadSample();
-    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("createModel")->click();
     auto* end = window.findChild<QDoubleSpinBox*>("endZ");
     ASSERT_EQ(end->value(), 6);
     QWheelEvent scroll(QPointF(2,2), QPointF(2,2), QPoint(), QPoint(0,-360),
@@ -379,7 +380,7 @@ TEST(Desktop, MagneticWorkflow)
     MainWindow window;
     window.show();
     window.loadSample();
-    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("createModel")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
     tabs->setCurrentIndex(2);
@@ -439,12 +440,54 @@ TEST(Desktop, MagneticWorkflow)
         EXPECT_TRUE(window.grab().save(capture + ".feedback.png"));
 }
 
+TEST(Desktop, PulsatileFlow)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QPushButton*>("createModel")->click();
+    window.findChild<QPushButton*>("applyReduction")->click();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    tabs->setCurrentIndex(2);
+    auto* mode = window.findChild<QComboBox*>("solveMode");
+    mode->setCurrentIndex(4);
+    auto* field = window.findChild<QComboBox*>("solidField");
+    ASSERT_EQ(field->count(), 3);
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+    auto* slider = window.findChild<QSlider*>("pulseTime");
+    auto* play = window.findChild<QPushButton*>("playSolid");
+    auto* summary = window.findChild<QLabel*>("solidSummary");
+    ASSERT_EQ(slider->maximum(), 15);
+    EXPECT_TRUE(summary->text().contains("0.05 s"));
+    slider->setValue(5);
+    EXPECT_TRUE(summary->text().contains("0.3 s"));
+    QApplication::processEvents();
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".pulse.png"));
+    field->setCurrentIndex(1);
+    field->setCurrentIndex(2);
+    play->click();
+    ASSERT_TRUE(play->isChecked());
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (slider->value() == 5 && elapsed.elapsed() < 2000)
+        QApplication::processEvents();
+    EXPECT_NE(slider->value(), 5);
+    window.findChild<QDoubleSpinBox*>("pulseAmplitude")->setValue(0);
+    EXPECT_FALSE(play->isChecked());
+    EXPECT_FALSE(tabs->isTabEnabled(3));
+    mode->setCurrentIndex(2);
+    EXPECT_EQ(field->count(), 5);
+}
+
 TEST(Desktop, TwoWayFlow)
 {
     MainWindow window;
     window.show();
     window.loadSample();
-    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("createModel")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
     tabs->setCurrentIndex(2);
@@ -497,7 +540,7 @@ TEST(Desktop, CoupledFlow)
     MainWindow window;
     window.show();
     window.loadSample();
-    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("createModel")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
     tabs->setCurrentIndex(2);
@@ -581,7 +624,7 @@ TEST(Desktop, CompareHollowTube)
     EXPECT_EQ(tabs->tabText(3), QStringLiteral("结果"));
     EXPECT_EQ(tabs->currentIndex(), 0);
     EXPECT_FALSE(tabs->isTabEnabled(3));
-    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("createModel")->click();
     ASSERT_TRUE(tabs->isTabEnabled(2));
     window.findChild<QPushButton*>("applyReduction")->click();
     QApplication::processEvents();
@@ -648,13 +691,112 @@ TEST(Desktop, CompareHollowTube)
     EXPECT_EQ(restored, view->grabFramebuffer());
 }
 
+TEST(Desktop, CreateModels)
+{
+    MainWindow window;
+    window.show();
+    auto* type = window.findChild<QComboBox*>("modelType");
+    auto* create = window.findChild<QPushButton*>("createModel");
+    auto* profile = window.findChild<QComboBox*>("vesselProfile");
+    auto* radius = window.findChild<QDoubleSpinBox*>("branchRadius");
+    auto* angle = window.findChild<QDoubleSpinBox*>("branchAngle");
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    ASSERT_TRUE(type && create && profile && radius && angle && tabs);
+    ASSERT_EQ(type->count(), 4);
+    EXPECT_EQ(type->currentIndex(), 2);
+    create->click();
+    const int solve = tabs->count() - 2;
+    ASSERT_TRUE(tabs->isTabEnabled(solve));
+    type->setCurrentIndex(3);
+    EXPECT_TRUE(tabs->isTabEnabled(solve));
+    EXPECT_FALSE(profile->isVisible());
+    EXPECT_TRUE(radius->isVisible() && angle->isVisible());
+    radius->setValue(0.8);
+    angle->setValue(90);
+    create->click();
+    QApplication::processEvents();
+    EXPECT_TRUE(tabs->isTabEnabled(solve));
+    EXPECT_FALSE(tabs->isTabEnabled(solve + 1));
+    if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+        EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".hollow-branch.png"));
+    QTemporaryDir temp;
+    const auto path = temp.filePath("hollow-branch.vtu");
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh saved;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), saved), "");
+    ASSERT_FALSE(saved.volume.cells.empty());
+    // The upper inner point of the right outlet lies on its 45-degree axis in XZ.
+    const double center = 1.2 + 2.4 / std::sqrt(2.);
+    bool found = false;
+    for (const auto& point : saved.volume.points)
+        if (point.isApprox(Eigen::Vector3d(center, 0.8, center), 1e-6))
+            found = true;
+    EXPECT_TRUE(found);
+    type->setCurrentIndex(0);
+    EXPECT_FALSE(profile->isVisible() || radius->isVisible() || angle->isVisible());
+    create->click();
+    EXPECT_TRUE(tabs->isTabEnabled(solve));
+    type->setCurrentIndex(2);
+    EXPECT_TRUE(profile->isVisible());
+    EXPECT_FALSE(radius->isVisible() || angle->isVisible());
+}
+
+TEST(Desktop, BranchSolvers)
+{
+    MainWindow window;
+    window.show();
+    auto* type = window.findChild<QComboBox*>("modelType");
+    auto* create = window.findChild<QPushButton*>("createModel");
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    auto* mode = window.findChild<QComboBox*>("solveMode");
+    auto* right = window.findChild<QDoubleSpinBox*>("rightOutletPressure");
+    auto* field = window.findChild<QComboBox*>("solidField");
+    auto* summary = window.findChild<QLabel*>("solidSummary");
+    ASSERT_TRUE(type && create && tabs && mode && right && field && summary);
+    const int solve = tabs->count() - 2;
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    type->setCurrentIndex(3);
+    create->click();
+    for (int model : {0, 1, 2, 3, 4})
+    {
+        tabs->setCurrentIndex(solve);
+        mode->setCurrentIndex(model);
+        EXPECT_EQ(right->isVisible(), model != 0);
+        right->setValue(89.991);
+        QApplication::processEvents();
+        if (!capture.isEmpty() && model == 1)
+            EXPECT_TRUE(window.grab().save(capture + ".branch-input.png"));
+        window.findChild<QPushButton*>("runSolid")->click();
+        ASSERT_EQ(tabs->currentIndex(), solve + 1)
+            << model << " " << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+        if (model)
+        {
+            EXPECT_TRUE(summary->text().contains(QStringLiteral("左出口流量")));
+            EXPECT_TRUE(summary->text().contains(QStringLiteral("右出口流量")));
+        }
+        for (int i = 0; i < field->count(); ++i)
+        {
+            field->setCurrentIndex(i);
+            QApplication::processEvents();
+            if (!capture.isEmpty() && (i == 2 || (model == 3 && i >= 4)))
+                EXPECT_TRUE(window.grab().save(capture + QString(".branch-%1-%2.png").arg(model).arg(i)));
+        }
+    }
+    tabs->setCurrentIndex(0);
+    type->setCurrentIndex(2);
+    create->click();
+    tabs->setCurrentIndex(solve);
+    mode->setCurrentIndex(1);
+    EXPECT_FALSE(right->isVisible());
+}
+
 TEST(Desktop, VesselRibbon)
 {
     MainWindow window;
     window.show();
     auto* ribbon = window.findChild<QTabBar*>("ribbon");
     auto* profile = window.findChild<QComboBox*>("vesselProfile");
-    auto* create = window.findChild<QPushButton*>("createHollowTube");
+    auto* create = window.findChild<QPushButton*>("createModel");
     auto* inspect = window.findChild<QAction*>("meshQuality");
     auto* quality = window.findChild<QLabel*>("qualitySummary");
     ASSERT_TRUE(ribbon && profile && create && inspect && quality);
@@ -689,7 +831,7 @@ TEST(Desktop, HollowTubePressure)
     window.show();
     window.loadSample();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
-    auto* create = window.findChild<QPushButton*>("createHollowTube");
+    auto* create = window.findChild<QPushButton*>("createModel");
     ASSERT_TRUE(tabs && create);
     // This workflow also runs from a deployment containing only Multiphysics.
     const int calculation = window.findChild<QAction*>("editCage") ? 2 : 1;

@@ -15,9 +15,7 @@ int main(int argc, char* argv[])
     const auto args = app.arguments();
     if (args.size() > 1)
         window.loadFile(args.at(1));
-    else if (auto* create = window.findChild<QPushButton*>("createHollowTube"))
-        create->click();
     else
-        window.loadSample();
+        window.findChild<QPushButton*>("createModel")->click();
     return app.exec();
 }

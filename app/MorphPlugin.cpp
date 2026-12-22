@@ -1,3 +1,4 @@
+#include "Workbench.h"
 #include "MorphPage.h"
 
 class MorphPlugin final : public QObject, public WorkbenchPlugin

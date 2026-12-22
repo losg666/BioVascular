@@ -12,6 +12,7 @@
 
 #include <QAction>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -128,7 +129,7 @@ MainWindow::MainWindow()
         QScrollArea { border:0; background:#f5f8fb }
         QPushButton { padding:6px; border:1px solid #c7d5df; border-radius:4px; background:white; color:#183750 }
         QPushButton:hover { border-color:#14958d }
-        QPushButton#createHollowTube, QPushButton#runSolid, QPushButton#applyReduction { background:#087e79; color:white }
+        QPushButton#createModel, QPushButton#runSolid, QPushButton#applyReduction { background:#087e79; color:white }
         QPushButton:disabled { color:#9eaeba }
         QComboBox, QDoubleSpinBox { min-height:25px }
     )");
@@ -158,14 +159,23 @@ MainWindow::MainWindow()
 
     // Plugins register pages in load order. Keep their page indices stable
     // when the mesh page swaps between geometry and quality controls.
-    plugins.load({*this, tabs, form, renderer, current.volume, statusBar(), commands, areaFormat});
+    auto* type = new QComboBox;
+    type->setObjectName("modelType");
+    type->addItems({tr("Solid straight tube"), tr("Solid bifurcation")});
+    form->addWidget(new QLabel(tr("Create geometry")));
+    form->addWidget(type);
+    auto* create = new QPushButton(tr("Create model"));
+    create->setObjectName("createModel");
+    connect(create, &QPushButton::clicked, this, [this, type] {
+        if (type->currentIndex() == 0)
+            loadSample();
+        else if (type->currentIndex() == 1)
+            loadBranch();
+    });
+    plugins.load({*this, tabs, form, renderer, current.volume, statusBar(), commands, areaFormat, type, create});
     commands->clear();
-    if (form->isEmpty())
-        form->addWidget(new QLabel(tr("Tetrahedral mesh")));
+    form->addWidget(create);
     form->addStretch();
-    commands->addAction(tr("Tube sample"), this, &MainWindow::loadSample);
-    commands->addAction(tr("Branch sample"), this, &MainWindow::loadBranch);
-    commands->addSeparator();
     auto* edges = commands->addAction(tr("Mesh edges"));
     edges->setCheckable(true);
     connect(edges, &QAction::toggled, this, [this](bool checked) {
@@ -333,7 +343,7 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin 
     const bool volume = !current.volume.cells.empty();
     inspect->setEnabled(volume);
     inspect->setChecked(false);
-    dock->setVisible(volume);
+    dock->show();
     save->setEnabled(volume);
     renderer->GetActiveCamera()->ParallelProjectionOff();
     refreshMesh(true);

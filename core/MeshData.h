@@ -10,6 +10,7 @@ using Positions = std::vector<Eigen::Vector3d>;
 using NodeId = std::int64_t;
 using CellId = std::int64_t;
 using TetCell = std::array<std::size_t, 4>;
+enum class BranchPort : unsigned char { None, Inlet, Left, Right };
 
 struct MeshData
 {
@@ -18,6 +19,8 @@ struct MeshData
     // Connectivity uses local indices. External IDs need not be consecutive.
     std::vector<NodeId> nodeIds;
     std::vector<CellId> cellIds;
+    // Generated Y meshes retain cap membership as coordinates change.
+    std::vector<BranchPort> branchPorts;
 
     Tetrahedron tetrahedron(std::size_t index) const
     {
