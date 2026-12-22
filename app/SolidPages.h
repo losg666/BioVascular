@@ -28,7 +28,7 @@ class SolidPages final : public QObject, public Workbench
 public:
     explicit SolidPages(const WorkbenchContext& context);
     ~SolidPages() override;
-    void meshReplaced(bool tubeSample) override;
+    void meshReplaced(MeshOrigin origin) override;
     void meshEdited() override { invalidate(); }
     bool activatePage(int page) override;
 

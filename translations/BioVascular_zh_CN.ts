@@ -2,16 +2,80 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
-    <name>MainWindow</name>
-    <message><source>Use full Z range</source><translation>恢复全长（全部区域）</translation></message>
+    <name>MagneticScan</name>
     <message>
-        <location filename="../app/MainWindow.cpp" line="+80"/>
-        <location line="+36"/>
+        <location filename="../app/MagneticScan.cpp" line="+70"/>
+        <source>Magnetic scan - current geometry</source>
+        <translation>磁场扫描 · 当前几何</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Flow (mL/min)</source>
+        <translation>流量 (mL/min)</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Flow change (%)</source>
+        <translation>流量变化 (%)</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Peak u (mm)</source>
+        <translation>位移峰值 (mm)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Peak stress (kPa)</source>
+        <translation>应力峰值 (kPa)</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Span (uV)</source>
+        <translation>电势极差 (μV)</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Power (W)</source>
+        <translation>焦耳功率 (W)</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Wall residual</source>
+        <translation>管壁残差</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Force residual</source>
+        <translation>电磁力残差</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Relative to 0 T. A dash indicates zero baseline flow. Small differences may be numerical.</source>
+        <translation>流量变化以 0 T 为基准。基准流量为零时显示短横线。微小差异可能来自数值误差。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+41"/>
+        <location line="+2"/>
+        <source>Export CSV</source>
+        <translation>导出 CSV</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Cannot save CSV.</source>
+        <translation>无法保存 CSV 文件。</translation>
+    </message>
+</context>
+<context>
+    <name>MainWindow</name>
+    <message>
+        <location filename="../app/MainWindow.cpp" line="+66"/>
+        <location line="+32"/>
         <source>Mesh</source>
         <translation>网格</translation>
     </message>
     <message>
-        <location line="-34"/>
+        <location line="-30"/>
         <source>Open...</source>
         <translation>打开...</translation>
     </message>
@@ -47,16 +111,11 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>Edit cage</source>
-        <translation>编辑控制笼</translation>
-    </message>
-    <message>
-        <location line="+3"/>
         <source>Tetrahedral mesh</source>
         <translation>四面体网格</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location filename="../app/SolidPages.cpp" line="+56"/>
         <source>Inner radius</source>
         <translation>内半径</translation>
     </message>
@@ -71,7 +130,7 @@
         <translation>创建空心管</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location filename="../app/MainWindow.cpp" line="+29"/>
         <source>Show scaled J below</source>
         <translation>筛选缩放雅可比低于</translation>
     </message>
@@ -96,72 +155,22 @@
         <translation>边长比</translation>
     </message>
     <message>
-        <location line="+9"/>
-        <source>&lt;b&gt;Local narrowing along Z&lt;/b&gt;</source>
-        <translation>&lt;b&gt;沿 Z 轴局部收窄&lt;/b&gt;</translation>
-    </message>
-    <message>
-        <location line="+15"/>
-        <source>Find regions</source>
-        <translation>查找连通区域</translation>
-    </message>
-    <message>
-        <location line="+12"/>
-        <source>Start Z</source>
-        <translation>起始 Z</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>End Z</source>
-        <translation>终止 Z</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Radius reduction</source>
-        <translation>半径缩小比例</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Minimum |scaled J|</source>
-        <translation>缩放雅可比绝对值下限</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Apply narrowing</source>
-        <translation>应用收窄</translation>
-    </message>
-    <message>
-        <location line="+32"/>
+        <location line="+28"/>
         <source>Synthetic tube</source>
         <translation>合成直管</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location filename="../app/SolidPages.cpp" line="+227"/>
         <source>Hollow tube</source>
         <translation>空心管</translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location filename="../app/MainWindow.cpp" line="+33"/>
         <source>Synthetic bifurcation</source>
         <translation>合成分叉管</translation>
     </message>
     <message>
-        <location line="+15"/>
-        <source>All nodes in interval</source>
-        <translation>区间内全部节点</translation>
-    </message>
-    <message>
-        <location line="+12"/>
-        <source>%1: X=%2 (%3)</source>
-        <translation>区域 %1：X 均值 %2（%3 个节点）</translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>Found %1 connected regions in the open Z interval</source>
-        <translation>在 Z 开区间内找到 %1 个连通区域</translation>
-    </message>
-    <message>
-        <location line="+13"/>
+        <location line="+10"/>
         <location line="+11"/>
         <source>Open mesh</source>
         <translation>打开网格</translation>
@@ -172,7 +181,7 @@
         <translation>网格文件 (*.vtu *.vtp *.stl)</translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location line="+45"/>
         <source>%1 nodes   |   %2 cells   |   %3</source>
         <translation>%1 个节点   |   %2 个单元   |   %3</translation>
     </message>
@@ -197,29 +206,12 @@
         <translation>共 %1 个单元符合条件，显示质量最差的 %2 个</translation>
     </message>
     <message>
-        <location line="+59"/>
-        <source>Change rejected</source>
-        <translation>未能应用修改</translation>
-    </message>
-    <message>
-        <location line="+12"/>
-        <source>N/A</source>
-        <translation>不适用</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Area at Z=%1 (units^2)
-%2 -&gt; %3  (%4)</source>
-        <translation>Z=%1 处的截面积（平方单位）
-%2 → %3（%4）</translation>
-    </message>
-    <message>
-        <location line="+4"/>
+        <location filename="../app/SolidPages.cpp" line="+1"/>
         <source>Wall %1</source>
         <translation>管壁：%1</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location filename="../app/MainWindow.cpp" line="+98"/>
         <source>Unsaved geometry</source>
         <translation>几何修改尚未保存</translation>
     </message>
@@ -229,22 +221,7 @@
         <translation>是否在继续前导出修改后的几何和编号？</translation>
     </message>
     <message>
-        <location line="+20"/>
-        <source>Choose a Z interval containing movable nodes</source>
-        <translation>请选择包含可移动节点的 Z 区间</translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>Drag a white control. Release to check quality and commit.</source>
-        <translation>拖动白色控制点，松开后检查网格质量并提交修改。</translation>
-    </message>
-    <message>
-        <location line="+44"/>
-        <source>Rejected: %1</source>
-        <translation>修改已撤回：%1</translation>
-    </message>
-    <message>
-        <location line="+9"/>
+        <location line="+15"/>
         <source>Export geometry and IDs only</source>
         <translation>仅导出几何和编号</translation>
     </message>
@@ -273,19 +250,63 @@
 </context>
 <context>
     <name>MeshError</name>
-    <message><source>Solve cancelled</source><translation>计算已取消。</translation></message>
-    <message><source>Invalid electromagnetic inputs</source><translation>电导率或电磁场输入无效。</translation></message>
-    <message><source>Electric potential solve did not converge</source><translation>电势求解未收敛。</translation></message>
-    <message><source>Wall iteration did not converge</source><translation>管壁迭代未收敛，请检查材料参数及压力。</translation></message>
-    <message><source>Navier-Stokes linear solve did not converge</source><translation>Navier-Stokes 线性求解未收敛，请检查压差及黏度。</translation></message>
-    <message><source>Picard iteration did not converge</source><translation>Picard 迭代未收敛，请检查压差、密度及黏度。</translation></message>
-    <message><source>Inverted lumen element</source><translation>管腔网格出现翻转或退化，请减小变形。</translation></message>
-    <message><source>Stokes solve did not converge</source><translation>Stokes 流体求解未收敛</translation></message>
-    <message><source>Invalid flow parameters</source><translation>流体参数无效</translation></message>
-    <message><source>Expected a generated hollow tube</source><translation>需要使用程序生成的空心管</translation></message>
-    <message><source>Invalid wall pressure field</source><translation>内壁压力场无效</translation></message>
     <message>
-        <location filename="../app/Translation.cpp" line="+26"/>
+        <location filename="../app/Translation.cpp" line="+44"/>
+        <source>Solve cancelled</source>
+        <translation>计算已取消。</translation>
+    </message>
+    <message>
+        <location line="-2"/>
+        <source>Invalid electromagnetic inputs</source>
+        <translation>电导率或电磁场输入无效。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Electric potential solve did not converge</source>
+        <translation>电势求解未收敛。</translation>
+    </message>
+    <message>
+        <location line="-4"/>
+        <source>Wall iteration did not converge</source>
+        <translation>管壁迭代未收敛，请检查材料参数及压力。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Navier-Stokes linear solve did not converge</source>
+        <translation>Navier-Stokes 线性求解未收敛，请检查压差及黏度。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Picard iteration did not converge</source>
+        <translation>Picard 迭代未收敛，请检查压差、密度及黏度。</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <source>Inverted lumen element</source>
+        <translation>管腔网格出现翻转或退化，请减小变形。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Stokes solve did not converge</source>
+        <translation>Stokes 流体求解未收敛</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid flow parameters</source>
+        <translation>流体参数无效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Expected a generated hollow tube</source>
+        <translation>需要使用程序生成的空心管</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Invalid wall pressure field</source>
+        <translation>内壁压力场无效</translation>
+    </message>
+    <message>
+        <location line="-12"/>
         <source>Below quality limit at cell %1</source>
         <translation>单元 %1 的质量低于下限</translation>
     </message>
@@ -325,7 +346,7 @@
         <translation>弹性力学求解未收敛</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+12"/>
         <source>Empty tetrahedral mesh</source>
         <translation>四面体网格为空</translation>
     </message>
@@ -446,6 +467,136 @@
     </message>
 </context>
 <context>
+    <name>MorphPage</name>
+    <message>
+        <location filename="../app/MorphPage.cpp" line="+38"/>
+        <source>Morph</source>
+        <translation>变形</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Edit cage</source>
+        <translation>编辑控制笼</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>&lt;b&gt;Local narrowing along Z&lt;/b&gt;</source>
+        <translation>&lt;b&gt;沿 Z 轴局部收窄&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Find regions</source>
+        <translation>查找连通区域</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Start Z</source>
+        <translation>起始 Z</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>End Z</source>
+        <translation>终止 Z</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Use full Z range</source>
+        <translation>恢复全长（全部区域）</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Radius reduction</source>
+        <translation>半径缩小比例</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Minimum |scaled J|</source>
+        <translation>缩放雅可比绝对值下限</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Apply narrowing</source>
+        <translation>应用收窄</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Control displacement</source>
+        <translation>控制点位移</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Middle plane</source>
+        <translation>整个中间控制面</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Point %1 (%2)</source>
+        <translation>控制点 %1 (%2)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Move</source>
+        <translation>移动对象</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Unchecked axes stay fixed during drag and move.</source>
+        <translation>拖动和精确移动时，未勾选的轴保持固定。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Apply displacement</source>
+        <translation>应用位移</translation>
+    </message>
+    <message>
+        <location line="+56"/>
+        <source>All nodes in interval</source>
+        <translation>区间内全部节点</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>%1: X=%2 (%3)</source>
+        <translation>区域 %1：X 均值 %2（%3 个节点）</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Found %1 connected regions in the open Z interval</source>
+        <translation>在 Z 开区间内找到 %1 个连通区域</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Change rejected</source>
+        <translation>未能应用修改</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>N/A</source>
+        <translation>不适用</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Area at Z=%1 (units^2)
+%2 -&gt; %3  (%4)</source>
+        <translation>Z=%1 处的截面积（平方单位）
+%2 → %3（%4）</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Choose a Z interval containing movable nodes</source>
+        <translation>请选择包含可移动节点的 Z 区间</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Drag a white control. Release to check quality and commit.</source>
+        <translation>拖动白色控制点，松开后检查网格质量并提交修改。</translation>
+    </message>
+    <message>
+        <location line="+61"/>
+        <source>Rejected: %1</source>
+        <translation>修改已撤回：%1</translation>
+    </message>
+</context>
+<context>
     <name>QualityHistogram</name>
     <message>
         <location filename="../app/QualityHistogram.cpp" line="+26"/>
@@ -455,63 +606,221 @@
 </context>
 <context>
     <name>SolidPages</name>
-    <message><source>Magnetohydrodynamics and wall elasticity</source><translation>电磁流固三场耦合</translation></message>
-    <message><source>Scan (T)</source><translation>扫描强度 (T)</translation></message>
-    <message><source>Scan field strength (current geometry)</source><translation>扫描磁场强度（当前几何）</translation></message>
-    <message><source>Lorentz feedback enabled. Insulated wall and ends.</source><translation>洛伦兹力反馈已启用，管壁与两端电绝缘。</translation></message>
-    <message><source>Cancel solve</source><translation>取消计算</translation></message>
-    <message><source>
+    <message>
+        <location filename="../app/SolidPages.cpp" line="-195"/>
+        <source>Magnetohydrodynamics and wall elasticity</source>
+        <translation>电磁流固三场耦合</translation>
+    </message>
+    <message>
+        <location line="+83"/>
+        <source>Scan (T)</source>
+        <translation>扫描强度 (T)</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Scan field strength (current geometry)</source>
+        <translation>扫描磁场强度（当前几何）</translation>
+    </message>
+    <message>
+        <location line="+171"/>
+        <source>Lorentz feedback enabled. Insulated wall and ends.</source>
+        <translation>洛伦兹力反馈已启用，管壁与两端电绝缘。</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>Cancel solve</source>
+        <translation>取消计算</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>
 Wall %1   Picard %2
-Last residuals: wall %3   velocity %4   force %5</source><translation>
-管壁迭代 %1　流体迭代 %2
-上次残差　管壁 %3　速度 %4　电磁力 %5</translation></message>
-    <message><source>Specify a nonzero field direction for the scan.</source><translation>扫描需要非零磁场方向。</translation></message>
-    <message><source>Enter comma-separated strengths from 0 to 100 T.</source><translation>请输入 0 至 100 T 的扫描强度，用英文逗号分隔。</translation></message>
-    <message><source>Include at least one positive strength.</source><translation>请至少输入一个正的磁场强度。</translation></message>
-    <message><source>Scan %1 / %2   %3 T</source><translation>扫描 %1 / %2　%3 T</translation></message>
-    <message><source>
+Last residuals: wall %3   velocity %4   force %5</source>
+        <translation>
+管壁迭代 %1&#x3000;流体迭代 %2
+上次残差&#x3000;管壁 %3&#x3000;速度 %4&#x3000;电磁力 %5</translation>
+    </message>
+    <message>
+        <location line="+48"/>
+        <source>Specify a nonzero field direction for the scan.</source>
+        <translation>扫描需要非零磁场方向。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Enter comma-separated strengths from 0 to 100 T.</source>
+        <translation>请输入 0 至 100 T 的扫描强度，用英文逗号分隔。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Include at least one positive strength.</source>
+        <translation>请至少输入一个正的磁场强度。</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Scan %1 / %2   %3 T</source>
+        <translation>扫描 %1 / %2&#x3000;%3 T</translation>
+    </message>
+    <message>
+        <location line="+256"/>
+        <source>
 Velocity residual %1   Force residual %2
-</source><translation>
-速度残差 %1　电磁力残差 %2
-</translation></message>
-    <message><source>Electromagnetics (fixed flow)</source><translation>电磁计算（复用血流结果）</translation></message>
-    <message><source>Conductivity</source><translation>血液电导率</translation></message>
-    <message><source>B (T)  X / Y / Z</source><translation>磁场 (T)  X / Y / Z</translation></message>
-    <message><source>Solve electric potential</source><translation>计算电磁场</translation></message>
-    <message><source>Insulated wall and ends. Inlet centre = 0 V.</source><translation>管壁及两端绝缘，入口中心电势为 0 V。</translation></message>
-    <message><source>Potential (uV)</source><translation>电势 (μV)</translation></message>
-    <message><source>Electric field (V/m)</source><translation>电场强度 (V/m)</translation></message>
-    <message><source>Current density (A/m2)</source><translation>电流密度 (A/m²)</translation></message>
-    <message><source>Lorentz force density (N/m3)</source><translation>洛伦兹力密度 (N/m³)</translation></message>
-    <message><source>Joule heating (W/m3)</source><translation>焦耳热功率密度 (W/m³)</translation></message>
-    <message><source>Potential span %1 uV   Joule power %2 W</source><translation>电势极差 %1 μV　总焦耳功率 %2 W</translation></message>
-    <message><source>Inputs are converted to SI units for solving.</source><translation>求解时自动换算为国际单位制。</translation></message>
-    <message><source>Two-way Navier-Stokes</source><translation>双向流固耦合（Navier-Stokes）</translation></message>
-    <message><source>Density</source><translation>流体密度</translation></message>
-    <message><source>Steady two-way coupling. Pressure and shear load the fixed-end wall.</source><translation>稳态双向耦合，压力和剪切力共同加载管壁，两端固定。</translation></message>
-    <message><source>Wall shear stress</source><translation>壁面剪切应力</translation></message>
-    <message><source>Solving original geometry...</source><translation>正在求解初始几何…</translation></message>
-    <message><source>Solving current geometry...</source><translation>正在求解当前几何…</translation></message>
-    <message><source>
+</source>
+        <translation>
+速度残差 %1&#x3000;电磁力残差 %2
+</translation>
+    </message>
+    <message>
+        <location line="-569"/>
+        <source>Electromagnetics (fixed flow)</source>
+        <translation>电磁计算（复用血流结果）</translation>
+    </message>
+    <message>
+        <location line="-69"/>
+        <location line="+79"/>
+        <source>Conductivity</source>
+        <translation>血液电导率</translation>
+    </message>
+    <message>
+        <location line="-61"/>
+        <location line="+79"/>
+        <source>B (T)  X / Y / Z</source>
+        <translation>磁场 (T)  X / Y / Z</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Solve electric potential</source>
+        <translation>计算电磁场</translation>
+    </message>
+    <message>
+        <location line="+365"/>
+        <source>Insulated wall and ends. Inlet centre = 0 V.</source>
+        <translation>管壁及两端绝缘，入口中心电势为 0 V。</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>Potential (uV)</source>
+        <translation>电势 (μV)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Electric field (V/m)</source>
+        <translation>电场强度 (V/m)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Current density (A/m2)</source>
+        <translation>电流密度 (A/m²)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Lorentz force density (N/m3)</source>
+        <translation>洛伦兹力密度 (N/m³)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Joule heating (W/m3)</source>
+        <translation>焦耳热功率密度 (W/m³)</translation>
+    </message>
+    <message>
+        <location line="+134"/>
+        <source>Potential span %1 uV   Joule power %2 W</source>
+        <translation>电势极差 %1 μV&#x3000;总焦耳功率 %2 W</translation>
+    </message>
+    <message>
+        <location line="-411"/>
+        <source>Inputs are converted to SI units for solving.</source>
+        <translation>求解时自动换算为国际单位制。</translation>
+    </message>
+    <message>
+        <location line="-286"/>
+        <source>Two-way Navier-Stokes</source>
+        <translation>双向流固耦合（Navier-Stokes）</translation>
+    </message>
+    <message>
+        <location line="+51"/>
+        <source>Density</source>
+        <translation>流体密度</translation>
+    </message>
+    <message>
+        <location line="+210"/>
+        <source>Steady two-way coupling. Pressure and shear load the fixed-end wall.</source>
+        <translation>稳态双向耦合，压力和剪切力共同加载管壁，两端固定。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Wall shear stress</source>
+        <translation>壁面剪切应力</translation>
+    </message>
+    <message>
+        <location line="+218"/>
+        <source>Solving original geometry...</source>
+        <translation>正在求解初始几何…</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Solving current geometry...</source>
+        <translation>正在求解当前几何…</translation>
+    </message>
+    <message>
+        <location line="+198"/>
+        <source>
 Selected: rigid to coupled flow (mL/min)   %1 -&gt; %2
 Coupling steps %3   Residual %4
-Last Picard steps %5</source><translation>
+Last Picard steps %5</source>
+        <translation>
 刚壁 → 耦合 (mL/min)  %1 → %2
-耦合迭代 %3 次　残差 %4
-末轮 Picard 迭代 %5 次</translation></message>
-    <message><source>Uniform pressure</source><translation>均布内压</translation></message>
-    <message><source>Stokes + wall elasticity</source><translation>单向流固耦合（Stokes）</translation></message>
-    <message><source>Inlet pressure</source><translation>入口压力</translation></message>
-    <message><source>Outlet pressure</source><translation>出口压力</translation></message>
-    <message><source>Dynamic viscosity</source><translation>动力黏度</translation></message>
-    <message><source>Steady flow, no slip. Only pressure loads the wall. Both ends fixed.</source><translation>稳态流动，内壁无滑移。管壁两端固定，仅传递流体压力。</translation></message>
-    <message><source>Flow speed (section)</source><translation>流速（纵剖面）</translation></message>
-    <message><source>Fluid pressure</source><translation>流体压力</translation></message>
-    <message><source>
-Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
-流量 (mL/min)　%1  →  %2</translation></message>
+耦合迭代 %3 次&#x3000;残差 %4
+末轮 Picard 迭代 %5 次</translation>
+    </message>
     <message>
-        <location filename="../app/SolidPages.cpp" line="+48"/>
+        <location line="-691"/>
+        <source>Uniform pressure</source>
+        <translation>均布内压</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Stokes + wall elasticity</source>
+        <translation>单向流固耦合（Stokes）</translation>
+    </message>
+    <message>
+        <location line="+256"/>
+        <source>Inlet pressure</source>
+        <translation>入口压力</translation>
+    </message>
+    <message>
+        <location line="-215"/>
+        <source>Outlet pressure</source>
+        <translation>出口压力</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dynamic viscosity</source>
+        <translation>动力黏度</translation>
+    </message>
+    <message>
+        <location line="+215"/>
+        <source>Steady flow, no slip. Only pressure loads the wall. Both ends fixed.</source>
+        <translation>稳态流动，内壁无滑移。管壁两端固定，仅传递流体压力。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Flow speed (section)</source>
+        <translation>流速（纵剖面）</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Fluid pressure</source>
+        <translation>流体压力</translation>
+    </message>
+    <message>
+        <location line="+430"/>
+        <source>
+Flow rate (mL/min)   %1  -&gt;  %2</source>
+        <translation>
+流量 (mL/min)&#x3000;%1  →  %2</translation>
+    </message>
+    <message>
+        <location line="-693"/>
         <source>Calculation</source>
         <translation>计算</translation>
     </message>
@@ -521,7 +830,7 @@ Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
         <translation>&lt;b&gt;材料与载荷&lt;/b&gt;</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+22"/>
         <source>Young&apos;s modulus</source>
         <translation>杨氏模量</translation>
     </message>
@@ -546,12 +855,12 @@ Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
         <translation>三向固定端</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+67"/>
         <source>Solve</source>
         <translation>求解</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+14"/>
         <source>Results</source>
         <translation>结果</translation>
     </message>
@@ -587,12 +896,12 @@ Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+158"/>
+        <location line="+682"/>
         <source>Animate deformation</source>
         <translation>播放变形动画</translation>
     </message>
     <message>
-        <location line="-133"/>
+        <location line="-541"/>
         <source>Internal pressure</source>
         <translation>内压</translation>
     </message>
@@ -602,7 +911,7 @@ Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
         <translation>轴向面力</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+2"/>
         <source>Both ends fixed XYZ. Pressure on the inner wall only. The outer wall is free.</source>
         <translation>两端沿 X、Y、Z 方向固定，内壁承受压力，外壁自由。</translation>
     </message>
@@ -612,12 +921,12 @@ Flow rate (mL/min)   %1  -&gt;  %2</source><translation>
         <translation>另一端承受轴向面力，侧壁自由。正值表示拉伸，负值表示压缩。</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+16"/>
         <source>Use the same stress unit for E and the applied load.</source>
         <translation>杨氏模量与载荷请使用相同的应力单位。</translation>
     </message>
     <message>
-        <location line="+67"/>
+        <location line="+398"/>
         <source>Peak values     Original  -&gt;  Current
 Displacement (mm)   %1  -&gt;  %2
 von Mises (kPa)   %3  -&gt;  %4</source>
@@ -626,31 +935,16 @@ von Mises (kPa)   %3  -&gt;  %4</source>
 最大等效应力 (kPa)   %3 → %4</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+57"/>
         <source>Max displacement   %1 (length)
 Max von Mises   %2 (stress)</source>
         <translation>最大位移   %1（长度单位）
 最大等效应力   %2（应力单位）</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="+67"/>
         <source>Stop animation</source>
         <translation>停止动画</translation>
     </message>
-</context>
-<context>
-<name>MagneticScan</name>
-    <message><source>Magnetic scan - current geometry</source><translation>磁场扫描 · 当前几何</translation></message>
-    <message><source>Flow (mL/min)</source><translation>流量 (mL/min)</translation></message>
-    <message><source>Flow change (%)</source><translation>流量变化 (%)</translation></message>
-    <message><source>Peak u (mm)</source><translation>位移峰值 (mm)</translation></message>
-    <message><source>Peak stress (kPa)</source><translation>应力峰值 (kPa)</translation></message>
-    <message><source>Span (uV)</source><translation>电势极差 (μV)</translation></message>
-    <message><source>Power (W)</source><translation>焦耳功率 (W)</translation></message>
-    <message><source>Wall residual</source><translation>管壁残差</translation></message>
-    <message><source>Force residual</source><translation>电磁力残差</translation></message>
-    <message><source>Relative to 0 T. A dash indicates zero baseline flow. Small differences may be numerical.</source><translation>流量变化以 0 T 为基准。基准流量为零时显示短横线。微小差异可能来自数值误差。</translation></message>
-    <message><source>Export CSV</source><translation>导出 CSV</translation></message>
-    <message><source>Cannot save CSV.</source><translation>无法保存 CSV 文件。</translation></message>
 </context>
 </TS>

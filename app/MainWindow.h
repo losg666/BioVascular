@@ -8,14 +8,11 @@ class QTabWidget;
 #include "VtkMesh.h"
 #include "MeshQuality.h"
 #include "QualityHistogram.h"
-#include "CageView.h"
-#include "MeshRegions.h"
 #include <QMainWindow>
 #include <QUndoStack>
 #include <vtkNew.h>
 
 class QDoubleSpinBox;
-class QComboBox;
 class QLabel;
 class QTableWidget;
 class vtkActor;
@@ -38,25 +35,20 @@ private:
     bool confirmReplacement();
     void openFile();
     bool exportMesh();
-    bool installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSample = false);
+    bool installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin origin = MeshOrigin::Other);
     bool replaceGeometry(bio::MeshData mesh, const QString& title, const QString& areaFormat) override;
     void loadBranch();
-    void findRegions();
-    void clearRegions();
-    std::span<const std::size_t> selectedRegion() const;
+    void changePage(int page);
     void refreshMesh(bool initial = false);
     void filterCells();
     void locateCell();
     void resetView();
-    void useFullRange();
-    void applyReduction();
     void undoEdit();
     void redoEdit();
     void updateModified();
-    void toggleCage(bool enabled);
-    void previewCage();
-    void finishCage();
-    void commitPoints(bio::Positions points);
+    void previewPoints(const bio::Positions& points, std::span<const std::size_t> nodes) override;
+    void cancelPreview() override;
+    void commitPoints(bio::Positions points) override;
 
     bio::VtkMesh current;
     QUndoStack history;
@@ -66,32 +58,18 @@ private:
     vtkNew<vtkDataSetMapper> mapper;
     vtkNew<vtkActor> model;
     vtkNew<vtkActor> highlight;
-    CageView cageView;
-    bio::FfdCage cage;
-    bio::ControlPlane controls;
 
-    QAction* editCage;
-    void changePage(int page);
     QTabWidget* tabs;
-    PluginManager plugins;
     QString areaFormat;
-    class QPushButton* apply;
+    PluginManager plugins;
     QAction* save;
     class QDockWidget* dock;
     QWidget* tools;
     QLabel* summary;
-    QLabel* section;
     QualityHistogram* histogram;
     QualityHistogram::Bins originalBins{};
     double originalVolume = 0;
     QLabel* count;
     QTableWidget* table;
     QDoubleSpinBox* threshold;
-    QDoubleSpinBox* start;
-    QDoubleSpinBox* end;
-    QDoubleSpinBox* reduction;
-    QDoubleSpinBox* limit;
-    QComboBox* region;
-    QPushButton* detect;
-    std::vector<bio::MeshRegion> regions;
 };

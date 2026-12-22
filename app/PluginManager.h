@@ -6,7 +6,7 @@ class PluginManager : public QObject
 {
 public:
     void load(const WorkbenchContext& context);
-    void meshReplaced(bool tubeSample);
+    void meshReplaced(MeshOrigin origin);
     void meshEdited();
     bool activatePage(int page);
 

@@ -7,6 +7,8 @@
 #endif
 #include "Translation.h"
 #include <QAction>
+#include <QCheckBox>
+#include "TubeSample.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -35,20 +37,20 @@ TEST(Desktop, WorkbenchPerWindow)
     auto* tabs = first.findChild<QTabWidget*>("workflow");
     ASSERT_TRUE(tabs);
 #ifdef BIOVASCULAR_BUILD_MFEM
-    ASSERT_EQ(tabs->count(), 3);
-    EXPECT_FALSE(tabs->isTabEnabled(1));
+    ASSERT_EQ(tabs->count(), 4);
+    EXPECT_FALSE(tabs->isTabEnabled(2));
     {
         MainWindow second;
         second.loadSample();
         auto* other = second.findChild<QTabWidget*>("workflow");
         ASSERT_TRUE(other);
-        EXPECT_TRUE(other->isTabEnabled(1));
-        EXPECT_FALSE(tabs->isTabEnabled(1));
+        EXPECT_TRUE(other->isTabEnabled(2));
+        EXPECT_FALSE(tabs->isTabEnabled(2));
     }
     first.loadSample();
-    EXPECT_TRUE(tabs->isTabEnabled(1));
+    EXPECT_TRUE(tabs->isTabEnabled(2));
 #else
-    EXPECT_EQ(tabs->count(), 1);
+    EXPECT_EQ(tabs->count(), 2);
     EXPECT_FALSE(first.findChild<QPushButton*>("createHollowTube"));
 #endif
 }
@@ -150,6 +152,49 @@ TEST(Desktop, NarrowAndRestore)
     window.loadSample();
     EXPECT_FALSE(undo->isEnabled());
     EXPECT_FALSE(redo->isEnabled());
+}
+
+TEST(Desktop, MorphDisplacement)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    ASSERT_EQ(tabs->tabText(1), QStringLiteral("变形"));
+    tabs->setCurrentIndex(1);
+    auto* edit = window.findChild<QAction*>("editCage");
+    auto* move = window.findChild<QPushButton*>("moveControls");
+    auto* x = window.findChild<QDoubleSpinBox*>("deltaX");
+    auto* axis = window.findChild<QCheckBox*>("axisX");
+    auto* target = window.findChild<QComboBox*>("moveTarget");
+    ASSERT_TRUE(edit && move && x && axis && target);
+    edit->trigger();
+    x->setValue(0.08);
+    axis->setChecked(false);
+    move->click();
+    EXPECT_FALSE(window.isWindowModified());
+    axis->setChecked(true);
+    move->click();
+    ASSERT_TRUE(window.isWindowModified());
+    EXPECT_EQ(tabs->currentIndex(), 1);
+    EXPECT_TRUE(edit->isChecked());
+    QTemporaryDir temp;
+    const auto path = temp.filePath("shift.vtu");
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh shifted;
+    ASSERT_EQ(bio::readMesh(path.toStdString(), shifted), "");
+    const auto original = bio::makeTubeSample();
+    ASSERT_EQ(original.points.size(), shifted.volume.points.size());
+    for (size_t i = 0; i < original.points.size(); ++i)
+    {
+        const double w = original.points[i].z() / 6;
+        EXPECT_NEAR(shifted.volume.points[i].x() - original.points[i].x(), 0.16*w*(1-w), 1e-10);
+    }
+    target->setCurrentIndex(1);
+    move->click();
+    EXPECT_TRUE(window.isWindowModified());
+    tabs->setCurrentIndex(0);
+    EXPECT_FALSE(edit->isChecked());
 }
 
 TEST(Desktop, DragCageAndRejectBelowLimit)
@@ -336,7 +381,7 @@ TEST(Desktop, MagneticWorkflow)
     window.findChild<QPushButton*>("createHollowTube")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     window.findChild<QComboBox*>("solveMode")->setCurrentIndex(3);
     auto* run = window.findChild<QPushButton*>("runSolid");
     auto* scan = window.findChild<QPushButton*>("scanField");
@@ -352,7 +397,7 @@ TEST(Desktop, MagneticWorkflow)
             cancel->click();
     });
     run->click();
-    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_FALSE(tabs->isTabEnabled(3));
     EXPECT_TRUE(label->text().contains(QStringLiteral("取消")));
     strengths->setText("-1");
     scan->click();
@@ -386,7 +431,7 @@ TEST(Desktop, MagneticWorkflow)
     if (!full)
         window.findChild<QDoubleSpinBox*>("traction")->setValue(89.99);
     run->click();
-    ASSERT_EQ(tabs->currentIndex(), 2) << label->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 3) << label->text().toStdString();
     EXPECT_EQ(window.findChild<QComboBox*>("solidField")->count(), 10);
     EXPECT_FALSE(window.findChild<QPushButton*>("solveElectric")->isVisible());
     if (!capture.isEmpty())
@@ -401,7 +446,7 @@ TEST(Desktop, TwoWayFlow)
     window.findChild<QPushButton*>("createHollowTube")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     auto* mode = window.findChild<QComboBox*>("solveMode");
     mode->setCurrentIndex(1);
     mode->setCurrentIndex(2);
@@ -418,7 +463,7 @@ TEST(Desktop, TwoWayFlow)
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".two-way.png"));
     window.findChild<QPushButton*>("runSolid")->click();
-    ASSERT_EQ(tabs->currentIndex(), 2) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
     auto* summary = window.findChild<QLabel*>("solidSummary");
     EXPECT_TRUE(summary->text().contains(QStringLiteral("残差")));
     EXPECT_TRUE(summary->text().contains("mL/min"));
@@ -441,9 +486,9 @@ TEST(Desktop, TwoWayFlow)
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".two-way-electric.png"));
     window.findChild<QComboBox*>("resultGeometry")->setCurrentIndex(1);
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     window.findChild<QDoubleSpinBox*>("density")->setValue(2);
-    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_FALSE(tabs->isTabEnabled(3));
 }
 
 TEST(Desktop, CoupledFlow)
@@ -454,14 +499,14 @@ TEST(Desktop, CoupledFlow)
     window.findChild<QPushButton*>("createHollowTube")->click();
     window.findChild<QPushButton*>("applyReduction")->click();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     auto* mode = window.findChild<QComboBox*>("solveMode");
     auto* field = window.findChild<QComboBox*>("solidField");
     auto* play = window.findChild<QPushButton*>("playSolid");
     auto* geometry = window.findChild<QComboBox*>("resultGeometry");
     mode->setCurrentIndex(1);
     window.findChild<QPushButton*>("runSolid")->click();
-    ASSERT_EQ(tabs->currentIndex(), 2);
+    ASSERT_EQ(tabs->currentIndex(), 3);
     EXPECT_TRUE(window.findChild<QLabel*>("solidSummary")->text().contains(QStringLiteral("流量")));
     play->click();
     field->setCurrentIndex(2);
@@ -515,9 +560,9 @@ TEST(Desktop, CoupledFlow)
     EXPECT_EQ(window.findChild<QLabel*>("solidSummary")->text(), flowSummary);
     field->setCurrentIndex(1);
     EXPECT_TRUE(play->isEnabled());
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     window.findChild<QDoubleSpinBox*>("viscosity")->setValue(0.5);
-    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_FALSE(tabs->isTabEnabled(3));
     mode->setCurrentIndex(0);
     EXPECT_EQ(field->count(), 2);
 }
@@ -529,17 +574,18 @@ TEST(Desktop, CompareHollowTube)
     window.loadSample();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
     ASSERT_TRUE(tabs);
-    ASSERT_EQ(tabs->count(), 3);
+    ASSERT_EQ(tabs->count(), 4);
     EXPECT_EQ(tabs->tabText(0), QStringLiteral("网格"));
-    EXPECT_EQ(tabs->tabText(1), QStringLiteral("计算"));
-    EXPECT_EQ(tabs->tabText(2), QStringLiteral("结果"));
+    EXPECT_EQ(tabs->tabText(2), QStringLiteral("计算"));
+    EXPECT_EQ(tabs->tabText(3), QStringLiteral("结果"));
     EXPECT_EQ(tabs->currentIndex(), 0);
-    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_FALSE(tabs->isTabEnabled(3));
     window.findChild<QPushButton*>("createHollowTube")->click();
-    ASSERT_TRUE(tabs->isTabEnabled(1));
+    ASSERT_TRUE(tabs->isTabEnabled(2));
     window.findChild<QPushButton*>("applyReduction")->click();
     QApplication::processEvents();
-    auto* scroll = window.findChild<QScrollArea*>();
+    tabs->setCurrentIndex(1);
+    auto* scroll = qobject_cast<QScrollArea*>(tabs->widget(1));
     ASSERT_TRUE(scroll);
     scroll->ensureWidgetVisible(window.findChild<QLabel*>("sectionArea"));
     QApplication::processEvents();
@@ -561,14 +607,14 @@ TEST(Desktop, CompareHollowTube)
     camera->Azimuth(12);
     double position[3];
     camera->GetPosition(position);
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     QApplication::processEvents();
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".calculation.png"));
     auto* choice = window.findChild<QComboBox*>("resultGeometry");
     ASSERT_TRUE(choice);
     window.findChild<QPushButton*>("runSolid")->click();
-    ASSERT_EQ(tabs->currentIndex(), 2);
+    ASSERT_EQ(tabs->currentIndex(), 3);
     EXPECT_EQ(scene->GetActiveCamera(), camera);
     for (int i = 0; i < 3; ++i)
         EXPECT_DOUBLE_EQ(camera->GetPosition()[i], position[i]);
@@ -583,18 +629,18 @@ TEST(Desktop, CompareHollowTube)
     if (!capture.isEmpty())
         EXPECT_TRUE(window.grab().save(capture + ".original.png"));
     tabs->setCurrentIndex(0);
-    EXPECT_TRUE(tabs->isTabEnabled(2));
-    tabs->setCurrentIndex(2);
+    EXPECT_TRUE(tabs->isTabEnabled(3));
+    tabs->setCurrentIndex(3);
     EXPECT_EQ(choice->currentIndex(), 1);
     for (auto* action : window.findChildren<QAction*>())
         if (action->text() == "撤销")
             action->trigger();
     EXPECT_FALSE(window.isWindowModified());
     EXPECT_EQ(tabs->currentIndex(), 0);
-    EXPECT_FALSE(tabs->isTabEnabled(2));
-    tabs->setCurrentIndex(1);
+    EXPECT_FALSE(tabs->isTabEnabled(3));
+    tabs->setCurrentIndex(2);
     window.findChild<QPushButton*>("runSolid")->click();
-    ASSERT_EQ(tabs->currentIndex(), 2);
+    ASSERT_EQ(tabs->currentIndex(), 3);
     choice->setCurrentIndex(0);
     const auto restored = view->grabFramebuffer();
     choice->setCurrentIndex(1);
@@ -609,11 +655,16 @@ TEST(Desktop, HollowTubePressure)
     auto* tabs = window.findChild<QTabWidget*>("workflow");
     auto* create = window.findChild<QPushButton*>("createHollowTube");
     ASSERT_TRUE(tabs && create);
+    // This workflow also runs from a deployment containing only Multiphysics.
+    const int calculation = window.findChild<QAction*>("editCage") ? 2 : 1;
+    const int results = calculation + 1;
+    ASSERT_EQ(tabs->tabText(calculation), QStringLiteral("计算"));
+    ASSERT_EQ(tabs->tabText(results), QStringLiteral("结果"));
     create->click();
     QApplication::processEvents();
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
         EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".setup.png"));
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(calculation);
     auto* radius = window.findChild<QDoubleSpinBox*>("innerRadius");
     auto* thickness = window.findChild<QDoubleSpinBox*>("wallThickness");
     auto* run = window.findChild<QPushButton*>("runSolid");
@@ -622,7 +673,7 @@ TEST(Desktop, HollowTubePressure)
     auto* summary = window.findChild<QLabel*>("solidSummary");
     ASSERT_TRUE(radius && thickness && run && field && play && summary);
     run->click();
-    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), results) << summary->text().toStdString();
     const auto first = summary->text();
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
         EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".pressure.png"));
@@ -630,14 +681,14 @@ TEST(Desktop, HollowTubePressure)
     play->click();
     tabs->setCurrentIndex(0);
     EXPECT_FALSE(play->isChecked());
-    EXPECT_TRUE(tabs->isTabEnabled(2));
+    EXPECT_TRUE(tabs->isTabEnabled(results));
     thickness->setValue(0.3);
     radius->setValue(1.2);
     create->click();
-    EXPECT_FALSE(tabs->isTabEnabled(2));
-    tabs->setCurrentIndex(1);
+    EXPECT_FALSE(tabs->isTabEnabled(results));
+    tabs->setCurrentIndex(calculation);
     run->click();
-    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), results) << summary->text().toStdString();
     EXPECT_NE(first, summary->text());
     EXPECT_FALSE(window.isWindowModified());
 }
@@ -649,10 +700,10 @@ TEST(Desktop, TubeResults)
     window.loadSample();
     QApplication::processEvents();
     auto* tabs = window.findChild<QTabWidget*>("workflow");
-    ASSERT_TRUE(tabs && tabs->isTabEnabled(1));
+    ASSERT_TRUE(tabs && tabs->isTabEnabled(2));
     window.findChild<QPushButton*>("applyReduction")->click();
     ASSERT_TRUE(window.isWindowModified());
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     QApplication::processEvents();
     auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
     auto* run = window.findChild<QPushButton*>("runSolid");
@@ -663,7 +714,7 @@ TEST(Desktop, TubeResults)
     ASSERT_TRUE(view && run && field && play && load && summary);
     const auto original = view->grabFramebuffer();
     run->click();
-    ASSERT_EQ(tabs->currentIndex(), 2) << summary->text().toStdString();
+    ASSERT_EQ(tabs->currentIndex(), 3) << summary->text().toStdString();
     const auto displacement = view->grabFramebuffer();
     EXPECT_NE(original, displacement);
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
@@ -680,10 +731,10 @@ TEST(Desktop, TubeResults)
     QTimer::singleShot(250, &loop, &QEventLoop::quit);
     loop.exec();
     EXPECT_NE(start, view->grabFramebuffer());
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     load->setValue(0);
     EXPECT_FALSE(play->isChecked());
-    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_FALSE(tabs->isTabEnabled(3));
     EXPECT_EQ(original, view->grabFramebuffer());
     run->click();
     EXPECT_TRUE(summary->text().contains("0（应力单位）"));

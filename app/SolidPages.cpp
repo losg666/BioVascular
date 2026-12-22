@@ -288,11 +288,11 @@ void SolidPages::createHollowTube()
         configure(radius->value());
 }
 
-void SolidPages::meshReplaced(bool tubeSample)
+void SolidPages::meshReplaced(MeshOrigin origin)
 {
     invalidate();
     tabs->setTabEnabled(calculationPage, false);
-    if (tubeSample)
+    if (origin == MeshOrigin::Tube)
         configure(0);
 }
 

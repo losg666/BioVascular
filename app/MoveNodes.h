@@ -1,6 +1,6 @@
 #pragma once
 #include "QtCompat.h"
-#include "FfdCage.h"
+#include "MeshData.h"
 #include <QUndoCommand>
 
 class MoveNodes final : public QUndoCommand

@@ -4,14 +4,11 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include "MoveNodes.h"
-#include "SectionArea.h"
 #include "BranchSample.h"
-#include "TubeMorph.h"
 #include "TubeSample.h"
 
 #include <QAction>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -21,13 +18,11 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPushButton>
 #include <QSaveFile>
 #include <QStatusBar>
 #include <QTableWidget>
 #include <QToolBar>
 #include <QVBoxLayout>
-#include <QWheelEvent>
 #include <QVTKOpenGLNativeWidget.h>
 
 #include <vtkActor.h>
@@ -45,12 +40,6 @@
 #include <vtkUnstructuredGrid.h>
 #include <vtkXMLUnstructuredGridWriter.h>
 #include <algorithm>
-
-// Let the surrounding scroll area handle the wheel without changing the edit interval.
-class IntervalSpinBox final : public QDoubleSpinBox
-{
-    void wheelEvent(QWheelEvent* event) override { event->ignore(); }
-};
 
 MainWindow::MainWindow()
 {
@@ -74,13 +63,6 @@ MainWindow::MainWindow()
     highlight->GetProperty()->SetLineWidth(3);
     highlight->VisibilityOff();
     renderer->AddActor(highlight);
-    cageView.setup(renderer, renderWindow->GetInteractor());
-    for (auto& handle : cageView.handles)
-    {
-        handle->AddObserver(vtkCommand::InteractionEvent, this, &MainWindow::previewCage);
-        handle->AddObserver(vtkCommand::EndInteractionEvent, this, &MainWindow::finishCage);
-    }
-
     auto* bar = addToolBar(tr("Mesh"));
     bar->setMovable(false);
     bar->addAction(tr("Open..."), this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
@@ -98,9 +80,6 @@ MainWindow::MainWindow()
     undo->setShortcut(QKeySequence::Undo);
     redo->setShortcut(QKeySequence::Redo);
     bar->addAction(tr("Reset view"), this, &MainWindow::resetView);
-    editCage = bar->addAction(tr("Edit cage"));
-    editCage->setCheckable(true);
-    connect(editCage, &QAction::toggled, this, &MainWindow::toggleCage);
     dock = new QDockWidget(tr("Tetrahedral mesh"), this);
     dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
     addDockWidget(Qt::RightDockWidgetArea, dock);
@@ -118,7 +97,7 @@ MainWindow::MainWindow()
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     tabs->addTab(scroll, tr("Mesh"));
 
-    plugins.load({*this, tabs, layout, renderer, current.volume});
+    plugins.load({*this, tabs, layout, renderer, current.volume, statusBar(), bar, areaFormat});
     summary = new QLabel;
     summary->setObjectName("qualitySummary");
     layout->addWidget(summary);
@@ -144,54 +123,6 @@ MainWindow::MainWindow()
     table->setMinimumWidth(365);
     layout->addWidget(table, 1);
 
-    layout->addWidget(new QLabel(tr("<b>Local narrowing along Z</b>")));
-    auto* form = new QFormLayout;
-    start = new IntervalSpinBox;
-    end = new IntervalSpinBox;
-    start->setObjectName("startZ");
-    end->setObjectName("endZ");
-    for (auto* box : {start, end})
-    {
-        box->setDecimals(8);
-        box->setRange(-1e12, 1e12);
-        box->setKeyboardTracking(false);
-        connect(box, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::clearRegions);
-    }
-    region = new QComboBox;
-    region->setObjectName("meshRegion");
-    region->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    region->setMinimumContentsLength(18);
-    detect = new QPushButton(tr("Find regions"));
-    connect(detect, &QPushButton::clicked, this, &MainWindow::findRegions);
-    reduction = new QDoubleSpinBox;
-    reduction->setObjectName("reduction");
-    reduction->setRange(0.01, 100);
-    reduction->setValue(25);
-    reduction->setSuffix(" %");
-    limit = new QDoubleSpinBox;
-    limit->setObjectName("minimumQuality");
-    limit->setRange(0, 1);
-    limit->setDecimals(4);
-    limit->setSingleStep(0.01);
-    form->addRow(tr("Start Z"), start);
-    form->addRow(tr("End Z"), end);
-    auto* full = new QPushButton(tr("Use full Z range"));
-    full->setObjectName("fullRange");
-    form->addRow(full);
-    connect(full, &QPushButton::clicked, this, &MainWindow::useFullRange);
-    connect(editCage, &QAction::toggled, full, &QPushButton::setDisabled);
-    form->addRow(detect, region);
-    form->addRow(tr("Radius reduction"), reduction);
-    form->addRow(tr("Minimum |scaled J|"), limit);
-    layout->addLayout(form);
-    apply = new QPushButton(tr("Apply narrowing"));
-    apply->setObjectName("applyReduction");
-    layout->addWidget(apply);
-    section = new QLabel;
-    section->setObjectName("sectionArea");
-    layout->addWidget(section);
-    connect(region, qOverload<int>(&QComboBox::currentIndexChanged), section, &QLabel::clear);
-    connect(apply, &QPushButton::clicked, this, &MainWindow::applyReduction);
     connect(threshold, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::filterCells);
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
     scroll->setMinimumWidth(tools->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
@@ -204,7 +135,6 @@ MainWindow::~MainWindow()
     // QUndoStack clears itself after the VTK members have been destroyed.
     // Its final index change must not switch pages or render a frame.
     history.disconnect();
-    cageView.hide();
 }
 
 void MainWindow::loadSample()
@@ -212,7 +142,7 @@ void MainWindow::loadSample()
     bio::VtkMesh sample;
     sample.volume = bio::makeTubeSample();
     sample.data = bio::makeGrid(sample.volume);
-    installMesh(std::move(sample), tr("Synthetic tube"), true);
+    installMesh(std::move(sample), tr("Synthetic tube"), MeshOrigin::Tube);
 }
 
 bool MainWindow::replaceGeometry(bio::MeshData mesh, const QString& title, const QString& format)
@@ -230,13 +160,8 @@ bool MainWindow::replaceGeometry(bio::MeshData mesh, const QString& title, const
 
 void MainWindow::changePage(int page)
 {
-    const bool editing = page == 0;
-    if (!editing)
-    {
-        editCage->setChecked(false);
+    if (page != 0)
         table->clearSelection();
-    }
-    editCage->setEnabled(editing && !current.volume.cells.empty());
     model->SetVisibility(!plugins.activatePage(page));
     renderer->ResetCameraClippingRange();
     renderWindow->Render();
@@ -247,45 +172,12 @@ void MainWindow::loadBranch()
     bio::VtkMesh sample;
     sample.volume = bio::makeBranchSample();
     sample.data = bio::makeGrid(sample.volume);
-    if (!installMesh(std::move(sample), tr("Synthetic bifurcation")))
+    if (!installMesh(std::move(sample), tr("Synthetic bifurcation"), MeshOrigin::Branch))
         return;
-    start->setValue(0);
-    findRegions();
-    region->setCurrentIndex(1);
     renderer->GetActiveCamera()->SetPosition(0, -10, 1);
     renderer->GetActiveCamera()->SetFocalPoint(0, 0, 0);
     renderer->ResetCamera();
     renderWindow->Render();
-}
-
-void MainWindow::clearRegions()
-{
-    regions.clear();
-    region->clear();
-    region->addItem(tr("All nodes in interval"));
-}
-
-void MainWindow::findRegions()
-{
-    clearRegions();
-    regions = bio::connectedRegions(current.volume, start->value(), end->value());
-    for (const auto& nodes : regions)
-    {
-        double x = 0;
-        for (auto index : nodes)
-            x += current.volume.points[index].x();
-        region->addItem(tr("%1: X=%2 (%3)").arg(region->count()).arg(x / nodes.size(), 0, 'g', 4)
-                        .arg(nodes.size()));
-    }
-    statusBar()->showMessage(tr("Found %1 connected regions in the open Z interval").arg(regions.size()), 5000);
-}
-
-std::span<const std::size_t> MainWindow::selectedRegion() const
-{
-    const int index = region->currentIndex();
-    if (index <= 0)
-        return {};
-    return regions.at(index - 1);
 }
 
 void MainWindow::openFile()
@@ -309,16 +201,15 @@ void MainWindow::loadFile(const QString& path)
     installMesh(std::move(mesh), QFileInfo(path).fileName());
 }
 
-bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSample)
+bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin origin)
 {
     if (!confirmReplacement())
         return false;
-    editCage->setChecked(false);
     history.clear();
     tabs->setCurrentIndex(0);
     current = std::move(mesh);
     areaFormat.clear();
-    plugins.meshReplaced(tubeSample);
+    plugins.meshReplaced(origin);
     setWindowTitle(name + "[*] - BioVascular");
     // Keep at most 32 steps and target a 256 MiB coordinate history budget.
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
@@ -326,8 +217,6 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSa
     const bool volume = !current.volume.cells.empty();
     dock->setVisible(volume);
     save->setEnabled(volume);
-    editCage->setEnabled(volume);
-    useFullRange();
     renderer->GetActiveCamera()->ParallelProjectionOff();
     refreshMesh(true);
     resetView();
@@ -336,7 +225,6 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSa
 
 void MainWindow::refreshMesh(bool initial)
 {
-    tabs->setCurrentIndex(0);
     mapper->SetInputData(current.data);
     model->VisibilityOn();
     statusBar()->showMessage(tr("%1 nodes   |   %2 cells   |   %3")
@@ -457,39 +345,29 @@ void MainWindow::resetView()
     renderWindow->Render();
 }
 
-void MainWindow::useFullRange()
+void MainWindow::previewPoints(const bio::Positions& points, std::span<const std::size_t> nodes)
 {
-    const auto* bounds = current.data->GetBounds();
-    start->setValue(bounds[4]);
-    end->setValue(bounds[5]);
-    clearRegions();
+    // Keep transient coordinates out of the solver mesh and undo history.
+    if (points.size() != current.volume.points.size())
+        return;
+    auto* display = current.data->GetPoints();
+    for (auto i : nodes)
+        if (i < points.size())
+            display->SetPoint(i, points[i].data());
+    display->Modified();
+    renderer->ResetCameraClippingRange();
 }
 
-void MainWindow::applyReduction()
+void MainWindow::cancelPreview()
 {
-    const bio::TubeMorph settings{start->value(), end->value(), reduction->value() / 100,
-                                  limit->value(), selectedRegion()};
-    bio::MeshData next;
-    const auto error = bio::narrowTube(current.volume, settings, next);
-    if (!error.empty())
-    {
-        QMessageBox::warning(this, tr("Change rejected"), translatedError(error));
-        return;
-    }
-    commitPoints(std::move(next.points));
+    current.data = bio::makeGrid(current.volume);
+    refreshMesh();
 }
 
 void MainWindow::commitPoints(bio::Positions points)
 {
-    const double z = (start->value() + end->value()) / 2;
-    const auto nodes = selectedRegion();
-    const double before = bio::sectionArea(current.volume, current.volume.points, z, nodes);
-    const double after = bio::sectionArea(current.volume, points, z, nodes);
-    const QString change = before > 0 ? QString::number(100 * (after / before - 1), 'f', 2) + "%" : tr("N/A");
-    section->setText(tr("Area at Z=%1 (units^2)\n%2 -> %3  (%4)")
-        .arg(z).arg(before).arg(after).arg(change));
-    if (!areaFormat.isEmpty())
-        section->setText(areaFormat.arg(section->text()));
+    if (points.size() != current.volume.points.size())
+        return;
     history.push(new MoveNodes(current.volume.points, std::move(points)));
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
@@ -497,18 +375,16 @@ void MainWindow::commitPoints(bio::Positions points)
 
 void MainWindow::undoEdit()
 {
-    editCage->setChecked(false);
+    tabs->setCurrentIndex(0);
     history.undo();
-    section->clear();
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
 }
 
 void MainWindow::redoEdit()
 {
-    editCage->setChecked(false);
+    tabs->setCurrentIndex(0);
     history.redo();
-    section->clear();
     current.data = bio::makeGrid(current.volume);
     refreshMesh();
 }
@@ -534,71 +410,6 @@ void MainWindow::closeEvent(QCloseEvent* event)
         event->accept();
     else
         event->ignore();
-}
-
-void MainWindow::toggleCage(bool enabled)
-{
-    if (enabled)
-    {
-        if (!cage.bind(current.volume.points, start->value(), end->value(), selectedRegion()))
-        {
-            editCage->setChecked(false);
-            statusBar()->showMessage(tr("Choose a Z interval containing movable nodes"), 5000);
-            return;
-        }
-        table->clearSelection();
-        controls = cage.plane(1);
-        cageView.show(cage);
-        renderer->ResetCameraClippingRange();
-        statusBar()->showMessage(tr("Drag a white control. Release to check quality and commit."));
-    }
-    else
-    {
-        cageView.hide();
-        cage = {};
-        statusBar()->clearMessage();
-    }
-    start->setDisabled(enabled);
-    end->setDisabled(enabled);
-    region->setDisabled(enabled);
-    detect->setDisabled(enabled);
-    reduction->setDisabled(enabled);
-    apply->setDisabled(enabled);
-    table->setDisabled(enabled);
-    renderWindow->Render();
-}
-
-void MainWindow::previewCage()
-{
-    // Only update the display copy during dragging. The core mesh remains the last valid state.
-    const auto& points = cage.deform(cageView.readControls());
-    auto* display = current.data->GetPoints();
-    for (auto i : cage.activeNodes())
-        display->SetPoint(i, points[i].data());
-    display->Modified();
-    renderer->ResetCameraClippingRange();
-}
-
-void MainWindow::finishCage()
-{
-    const auto proposed = cageView.readControls();
-    const auto& points = cage.deform(proposed);
-    if (points == current.volume.points)
-    {
-        cageView.setControls(controls);
-        return;
-    }
-    const auto error = bio::checkDeformation(current.volume, points, limit->value());
-    if (!error.empty())
-    {
-        cageView.setControls(controls);
-        current.data = bio::makeGrid(current.volume);
-        refreshMesh();
-        statusBar()->showMessage(tr("Rejected: %1").arg(translatedError(error)));
-        return;
-    }
-    controls = proposed;
-    commitPoints(points);
 }
 
 bool MainWindow::exportMesh()

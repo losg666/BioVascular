@@ -6,13 +6,14 @@
 
 namespace bio
 {
+using Positions = std::vector<Eigen::Vector3d>;
 using NodeId = std::int64_t;
 using CellId = std::int64_t;
 using TetCell = std::array<std::size_t, 4>;
 
 struct MeshData
 {
-    std::vector<Eigen::Vector3d> points;
+    Positions points;
     std::vector<TetCell> cells;
     // Connectivity uses local indices. External IDs need not be consecutive.
     std::vector<NodeId> nodeIds;

@@ -13,9 +13,6 @@ add_library(BioVascularCore STATIC
     core/SectionArea.h core/SectionArea.cpp
     core/TubeSample.h core/TubeSample.cpp
     core/BranchSample.h core/BranchSample.cpp
-    core/MeshRegions.h core/MeshRegions.cpp
-    core/TubeMorph.h core/TubeMorph.cpp
-    core/FfdCage.h core/FfdCage.cpp
     core/MeshValidation.h core/MeshValidation.cpp
     core/MeshQuality.h core/MeshQuality.cpp
     core/BernsteinBasis.h core/BernsteinBasis.cpp
@@ -24,6 +21,13 @@ add_library(BioVascularCore STATIC
 )
 target_compile_features(BioVascularCore PUBLIC cxx_std_20)
 target_include_directories(BioVascularCore PUBLIC core)
+
+add_library(BioVascularMorph STATIC
+    core/MeshRegions.h core/MeshRegions.cpp
+    core/TubeMorph.h core/TubeMorph.cpp
+    core/FfdCage.h core/FfdCage.cpp
+)
+target_link_libraries(BioVascularMorph PUBLIC BioVascularCore)
 
 find_package(Eigen3 3.4 QUIET CONFIG)
 if(Eigen3_FOUND)
@@ -52,7 +56,7 @@ endif()
 
 if(BIOVASCULAR_BUILD_BENCHMARK)
     add_executable(TubeBenchmark tools/TubeBenchmark.cpp)
-    target_link_libraries(TubeBenchmark PRIVATE BioVascularCore)
+    target_link_libraries(TubeBenchmark PRIVATE BioVascularMorph)
 endif()
 
 if(BIOVASCULAR_BUILD_DESKTOP)
@@ -83,14 +87,22 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
         app/Workbench.h app/PluginManager.cpp app/PluginManager.h
         app/Translation.h app/Translation.cpp
-        app/CageView.h app/CageView.cpp
         app/MoveNodes.h app/MoveNodes.cpp
         app/QtCompat.h app/QualityHistogram.h app/QualityHistogram.cpp)
     target_include_directories(BioVascularUI PUBLIC app)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
+    # Qt 5 moc embeds the IID from Workbench.h in each plugin's metadata.
+    set(CMAKE_AUTOMOC_DEPEND_FILTERS "Workbench.h" [=[#include[ \t]+"(Workbench.h)"]=])
+    add_library(Morph MODULE app/Workbench.h app/MorphPlugin.cpp app/MorphPage.cpp app/MorphPage.h
+        app/CageView.h app/CageView.cpp app/Translation.cpp)
+    set_target_properties(Morph PROPERTIES AUTOMOC ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
+    target_link_libraries(Morph PRIVATE BioVascularMorph Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
+    vtk_module_autoinit(TARGETS Morph MODULES ${VTK_LIBRARIES})
+    add_dependencies(BioVascular Morph)
     if(BIOVASCULAR_BUILD_MFEM)
-        add_library(Multiphysics MODULE app/MultiphysicsPlugin.cpp
+        add_library(Multiphysics MODULE app/Workbench.h app/MultiphysicsPlugin.cpp
             app/SolidPages.cpp app/SolidPages.h app/Translation.cpp
             app/MagneticScan.cpp app/MagneticScan.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
@@ -124,12 +136,12 @@ if(BUILD_TESTING)
         FetchContent_MakeAvailable(googletest)
     endif()
     add_executable(BioVascularTests tests/TestTetrahedronGeometry.cpp tests/TestMesh.cpp tests/TestTube.cpp)
-    target_link_libraries(BioVascularTests PRIVATE BioVascularCore GTest::gtest_main)
+    target_link_libraries(BioVascularTests PRIVATE BioVascularMorph GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(BioVascularTests)
     if(BIOVASCULAR_BUILD_MFEM)
         add_executable(SolidTests tests/TestSolid.cpp)
-        target_link_libraries(SolidTests PRIVATE BioVascularSolid GTest::gtest_main)
+        target_link_libraries(SolidTests PRIVATE BioVascularSolid BioVascularMorph GTest::gtest_main)
         add_test(NAME Solid COMMAND SolidTests)
         set_tests_properties(Solid PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
@@ -143,6 +155,7 @@ if(BUILD_TESTING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>")
         if(BIOVASCULAR_TEST_DESKTOP)
             add_executable(DesktopTests tests/TestDesktop.cpp)
+            add_dependencies(DesktopTests Morph)
             target_compile_options(DesktopTests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
             target_link_libraries(DesktopTests PRIVATE BioVascularUI BioVascularTranslations GTest::gtest)
             vtk_module_autoinit(TARGETS DesktopTests MODULES ${VTK_LIBRARIES})

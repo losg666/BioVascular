@@ -30,10 +30,10 @@ void PluginManager::load(const WorkbenchContext& context)
     }
 }
 
-void PluginManager::meshReplaced(bool tubeSample)
+void PluginManager::meshReplaced(MeshOrigin origin)
 {
     for (const auto& workbench : workbenches)
-        workbench->meshReplaced(tubeSample);
+        workbench->meshReplaced(origin);
 }
 
 void PluginManager::meshEdited()

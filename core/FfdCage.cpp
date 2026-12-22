@@ -1,6 +1,5 @@
 #include "FfdCage.h"
 #include "BernsteinBasis.h"
-#include "MeshQuality.h"
 #include <Eigen/Geometry>
 #include <numeric>
 
@@ -65,33 +64,5 @@ const Positions& FfdCage::deform(const ControlPlane& middle)
     for (std::size_t i = 0; i < indices.size(); ++i)
         preview[indices[i]] = reference[i] + delta * weights[i];
     return preview;
-}
-
-std::string checkDeformation(const MeshData& mesh, const Positions& candidate, double minimumQuality)
-{
-    if (candidate.size() != mesh.points.size() || !(minimumQuality >= 0 && minimumQuality <= 1))
-        return "Invalid deformation size or quality limit";
-    for (const auto& p : candidate)
-        if (!p.allFinite())
-            return "Non-finite coordinates";
-
-    // Cells crossing a fixed plane still need validation when just one node moved.
-    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
-    {
-        const auto& c = mesh.cells[i];
-        const Tetrahedron after{candidate[c[0]], candidate[c[1]], candidate[c[2]], candidate[c[3]]};
-        const auto before = mesh.tetrahedron(i);
-        if (before == after)
-            continue;
-        const auto base = evaluateQuality(before);
-        const auto q = evaluateQuality(after);
-        if (base.degenerate || q.degenerate)
-            return "Degenerate cell " + std::to_string(mesh.cellIds[i]);
-        if ((base.determinant < 0) != (q.determinant < 0))
-            return "Orientation change at cell " + std::to_string(mesh.cellIds[i]);
-        if (std::abs(q.scaledJacobian) < minimumQuality)
-            return "Below quality limit at cell " + std::to_string(mesh.cellIds[i]);
-    }
-    return {};
 }
 }
