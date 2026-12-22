@@ -12,6 +12,8 @@ class vtkActor;
 #include <vtkSmartPointer.h>
 
 class QComboBox;
+class SolveDialog;
+class QLineEdit;
 class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
@@ -38,7 +40,11 @@ private:
     bool isHollow() const { return initialRadius > 0; }
 
     void updateMode();
-    bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference);
+    bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference,
+                                     const bio::MagneticField& magnet, SolveDialog& progress, const QString& title);
+    void scan();
+    bio::MagneticField magneticInput() const;
+    void addElectricFields();
     void solve();
     void clearElectric();
     void solveElectric();
@@ -60,6 +66,10 @@ private:
     QWidget* electricPanel;
     QDoubleSpinBox *conductivity, *bx, *by, *bz;
     QLabel* electricMessage;
+    QWidget* magneticPanel;
+    QDoubleSpinBox *sigma, *magneticX, *magneticY, *magneticZ;
+    QPushButton* scanButton;
+    QLineEdit* strengths;
     QComboBox* mode;
     QDoubleSpinBox *outlet, *viscosity, *density;
     QLabel *outletLabel, *viscosityLabel, *densityLabel;

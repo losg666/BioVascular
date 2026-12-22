@@ -56,6 +56,7 @@ ElectromagneticResult solveElectromagnetics(const MeshData& lumen,
     laplace.RecoverFEMSolution(x, rhs, phi);
 
     ElectromagneticResult result;
+    result.nodalForce.assign(lumen.points.size(), Eigen::Vector3d::Zero());
     result.potential.assign(phi.GetData(), phi.GetData() + phi.Size());
     for (const auto& c : lumen.cells)
     {
@@ -69,9 +70,11 @@ ElectromagneticResult solveElectromagnetics(const MeshData& lumen,
         const Eigen::Vector3d electric = -dx.inverse().transpose() * dp;
         Eigen::Vector3d sum = Eigen::Vector3d::Zero();
         double squared = 0;
-        for (auto node : c)
+        Eigen::Vector3d currents[4];
+        for (int i = 0; i < 4; ++i)
         {
-            const Eigen::Vector3d current = conductivity * (electric + velocity[node].cross(magneticField));
+            auto& current = currents[i];
+            current = conductivity * (electric + velocity[c[i]].cross(magneticField));
             sum += current;
             squared += current.squaredNorm();
         }
@@ -81,7 +84,12 @@ ElectromagneticResult solveElectromagnetics(const MeshData& lumen,
         result.currentDensity.push_back(sum / 4);
         result.lorentzForce.push_back(result.currentDensity.back().cross(magneticField));
         result.jouleDensity.push_back(heat);
-        result.joulePower += heat * std::abs(dx.determinant()) / 6;
+        const double volume = std::abs(dx.determinant()) / 6;
+        result.joulePower += heat * volume;
+        // Consistent mass weights integrate N_i (J x B) exactly. This preserves
+        // the balance between mechanical work and heat for insulating boundaries.
+        for (int i = 0; i < 4; ++i)
+            result.nodalForce[c[i]] += (volume/20) * (sum + currents[i]).cross(magneticField);
     }
     return result;
 }

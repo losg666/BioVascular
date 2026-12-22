@@ -1,4 +1,5 @@
 #include "TubeFlow.h"
+#include "TubeElectromagnetics.h"
 #include "TubeElasticity.h"
 #include "TubeSample.h"
 #include <mfem.hpp>
@@ -96,8 +97,11 @@ FlowResult solveStokes(const MeshData& wall, double inlet, double outlet, double
     return solveNavierStokes(wall, inlet, outlet, viscosity, 0);
 }
 
-FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, double viscosity, double density)
+FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, double viscosity, double density,
+                             const MagneticField& magnetic, SolveProgress* progress)
 {
+    if (!magnetic.tesla.allFinite() || !(magnetic.conductivity > 0) || !std::isfinite(magnetic.conductivity))
+        throw std::invalid_argument("Invalid electromagnetic inputs");
     if (!(density >= 0) || !std::isfinite(density))
         throw std::invalid_argument("Invalid flow parameters");
     if (!(viscosity > 0) || !std::isfinite(viscosity) || !std::isfinite(inlet-outlet))
@@ -173,16 +177,43 @@ FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, 
     // Picard linearization in scaled variables. Freeze the advecting P1 field
     // and retain the Stokes pressure stabilization. Convection breaks symmetry.
     const double inertia = density * (inlet-outlet) * length * length / (viscosity*viscosity);
-    if (inertia != 0)
+    const bool feedback = !magnetic.tesla.isZero(0) && inlet != outlet;
+    if (inertia != 0 || feedback)
     {
         const int n = mesh.GetNV();
         mfem::Array<int> components({0, n, 2*n, 3*n}), wallDofs;
         p.GetEssentialTrueDofs(fixed, wallDofs);
         mfem::GridFunction previous(&v);
         mfem::VectorGridFunctionCoefficient wind(&previous);
+        mfem::Vector applied(v.GetVSize()), change(v.GetVSize());
+        applied = 0.0;
         for (int step = 1; step <= 20; ++step)
         {
+            if (progress && progress->cancelled)
+                throw std::runtime_error("Solve cancelled");
             previous = solution.GetBlock(0);
+            if (feedback)
+            {
+                // Recover SI velocity from the current Picard iterate. The force
+                // is integrated in N, so divide by the pressure force scale.
+                result.velocity.resize(n);
+                for (int i = 0; i < n; ++i)
+                    for (int d = 0; d < 3; ++d)
+                        result.velocity[i][d] = previous[v.DofToVDof(i,d)] * (inlet-outlet)*length/viscosity;
+                const auto em = solveElectromagnetics(result.lumen, result.velocity,
+                                                       magnetic.tesla, magnetic.conductivity);
+                const double scale = (inlet-outlet)*length*length;
+                for (int i = 0; i < n; ++i)
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const int j = v.DofToVDof(i,d);
+                        change[j] = marker[j] ? 0 : em.nodalForce[i][d]/scale - applied[j];
+                    }
+                result.forceResidual = change.Norml2()/force.Norml2();
+                applied.Add(step == 1 ? 1.0 : 0.95, change);
+                rhs.GetBlock(0) = force;
+                rhs.GetBlock(0) += applied;
+            }
             mfem::BilinearForm advection(&p);
             advection.AddDomainIntegrator(new mfem::ConvectionIntegrator(wind, inertia));
             advection.Assemble();
@@ -207,7 +238,14 @@ FlowResult solveNavierStokes(const MeshData& wall, double inlet, double outlet, 
                 throw std::runtime_error("Navier-Stokes linear solve did not converge");
             previous -= solution.GetBlock(0);
             result.picardIterations = step;
-            if (previous.Norml2() <= 1e-6 * solution.GetBlock(0).Norml2())
+            result.velocityResidual = previous.Norml2()/std::max(1e-30, solution.GetBlock(0).Norml2());
+            if (progress)
+            {
+                progress->flowStep = step;
+                progress->velocityResidual = result.velocityResidual;
+                progress->forceResidual = result.forceResidual;
+            }
+            if (result.velocityResidual <= 1e-6 && result.forceResidual <= 1e-9)
                 break;
             if (step == 20)
                 throw std::runtime_error("Picard iteration did not converge");

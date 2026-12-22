@@ -13,7 +13,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QProgressDialog>
+#include "MagneticScan.h"
+#include <QDialog>
+#include <limits>
+#include <QLineEdit>
+#include <QScrollArea>
 #include <future>
 #include <QVBoxLayout>
 #include <QTabWidget>
@@ -75,12 +79,17 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     legend->VisibilityOff();
     renderer->AddActor2D(legend);
     auto* calculation = new QWidget;
-    calculationPage = tabs->addTab(calculation, tr("Calculation"));
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(calculation);
+    calculationPage = tabs->addTab(scroll, tr("Calculation"));
     auto* panel = new QVBoxLayout(calculation);
     panel->addWidget(new QLabel(tr("<b>Material and loading</b>")));
     mode = new QComboBox;
     mode->setObjectName("solveMode");
-    mode->addItems({tr("Uniform pressure"), tr("Stokes + wall elasticity"), tr("Two-way Navier-Stokes")});
+    mode->addItems({tr("Uniform pressure"), tr("Stokes + wall elasticity"), tr("Two-way Navier-Stokes"),
+                    tr("Magnetohydrodynamics and wall elasticity")});
     panel->addWidget(mode);
     auto* inputs = new QFormLayout;
     panel->addLayout(inputs);
@@ -132,6 +141,39 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     density->setSuffix(QStringLiteral(" kg/m\u00b3"));
     densityLabel = new QLabel(tr("Density"));
     inputs->addRow(densityLabel, density);
+    magneticPanel = new QWidget;
+    auto* magneticInputs = new QFormLayout(magneticPanel);
+    magneticInputs->setContentsMargins(0, 0, 0, 0);
+    sigma = new QDoubleSpinBox;
+    sigma->setObjectName("coupledConductivity");
+    sigma->setDecimals(4);
+    sigma->setRange(0.0001, 1000);
+    sigma->setValue(0.7);
+    sigma->setSingleStep(0.1);
+    sigma->setSuffix(" S/m");
+    magneticInputs->addRow(tr("Conductivity"), sigma);
+    auto* components = new QHBoxLayout;
+    magneticX = new QDoubleSpinBox;
+    magneticY = new QDoubleSpinBox;
+    magneticZ = new QDoubleSpinBox;
+    magneticX->setObjectName("coupledX");
+    magneticY->setObjectName("coupledY");
+    magneticZ->setObjectName("coupledZ");
+    for (auto* component : {magneticX, magneticY, magneticZ})
+    {
+        component->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        component->setMinimumWidth(100);
+        component->setDecimals(3);
+        component->setRange(-100, 100);
+        component->setSingleStep(0.5);
+        components->addWidget(component);
+    }
+    magneticX->setValue(3);
+    magneticInputs->addRow(tr("B (T)  X / Y / Z"), components);
+    strengths = new QLineEdit("0, 1.5, 3, 7");
+    strengths->setObjectName("scanStrengths");
+    magneticInputs->addRow(tr("Scan (T)"), strengths);
+    panel->addWidget(magneticPanel);
     description = new QLabel;
     description->setWordWrap(true);
     panel->addWidget(description);
@@ -139,6 +181,10 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     auto* run = new QPushButton(tr("Solve"));
     run->setObjectName("runSolid");
     panel->addWidget(run);
+    scanButton = new QPushButton(tr("Scan field strength (current geometry)"));
+    scanButton->setObjectName("scanField");
+    panel->addWidget(scanButton);
+    connect(scanButton, &QPushButton::clicked, this, &SolidPages::scan);
     message = new QLabel;
     message->setObjectName("solveMessage");
     message->setWordWrap(true);
@@ -222,7 +268,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     connect(field, qOverload<int>(&QComboBox::currentIndexChanged), this, &SolidPages::showField);
     connect(scale, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::showFrame);
     connect(mode, qOverload<int>(&QComboBox::currentIndexChanged), this, &SolidPages::updateMode);
-    for (auto* input : {young, poisson, traction, outlet, viscosity, density})
+    for (auto* input : {young, poisson, traction, outlet, viscosity, density, sigma, magneticX, magneticY, magneticZ})
         connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::invalidate);
     invalidate();
     tabs->setTabEnabled(calculationPage, false);
@@ -285,7 +331,9 @@ void SolidPages::updateMode()
 {
     invalidate();
     const bool coupled = mode->currentIndex() > 0;
-    const bool twoWay = mode->currentIndex() == 2;
+    const bool twoWay = mode->currentIndex() >= 2;
+    magneticPanel->setVisible(mode->currentIndex() == 3);
+    scanButton->setVisible(mode->currentIndex() == 3);
     density->setVisible(twoWay);
     densityLabel->setVisible(twoWay);
     while (field->count() > 2)
@@ -303,6 +351,8 @@ void SolidPages::updateMode()
         {
             description->setText(tr("Steady two-way coupling. Pressure and shear load the fixed-end wall."));
             field->addItem(tr("Wall shear stress"));
+            if (mode->currentIndex() == 3)
+                description->setText(tr("Lorentz feedback enabled. Insulated wall and ends."));
         }
         return;
     }
@@ -347,7 +397,41 @@ static bio::MeshData inMetres(bio::MeshData mesh)
     return mesh;
 }
 
-bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference)
+// Cancellation leaves the modal dialog open until the worker actually stops.
+class SolveDialog final : public QDialog
+{
+public:
+    explicit SolveDialog(QWidget* parent) : QDialog(parent)
+    {
+        setWindowModality(Qt::ApplicationModal);
+        auto* layout = new QVBoxLayout(this);
+        label = new QLabel;
+        layout->addWidget(label);
+        cancel = new QPushButton(QCoreApplication::translate("SolidPages", "Cancel solve"));
+        cancel->setObjectName("cancelSolve");
+        layout->addWidget(cancel);
+        connect(cancel, &QPushButton::clicked, this, &SolveDialog::reject);
+    }
+    void reject() override
+    {
+        cancelled = true;
+        cancel->setEnabled(false);
+    }
+    QLabel* label;
+    QPushButton* cancel;
+    bool cancelled = false;
+};
+
+bio::MagneticField SolidPages::magneticInput() const
+{
+    if (mode->currentIndex() != 3)
+        return {};
+    return {{magneticX->value(), magneticY->value(), magneticZ->value()}, sigma->value()};
+}
+
+bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference,
+                                            const bio::MagneticField& magnet, SolveDialog& progress,
+                                            const QString& title)
 {
     constexpr double pascalsPerMmHg = 133.322387415;
     const double radius = initialRadius * 1e-3;
@@ -355,13 +439,30 @@ bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bi
     const double inletPa = traction->value() * pascalsPerMmHg;
     const double outletPa = outlet->value() * pascalsPerMmHg;
     bio::CoupledResult solved;
-    if (mode->currentIndex() == 2)
+    if (mode->currentIndex() >= 2)
     {
+        bio::SolveProgress state;
+        progress.label->setText(title);
+        progress.show();
         auto task = std::async(std::launch::async, bio::solveCoupledTube, mesh, reference, radius,
-                               modulus, poisson->value(), inletPa, outletPa, viscosity->value(), density->value());
-        while (task.wait_for(std::chrono::milliseconds(25)) != std::future_status::ready)
+                               modulus, poisson->value(), inletPa, outletPa, viscosity->value(), density->value(),
+                               magnet, &state);
+        while (task.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready)
+        {
             QCoreApplication::processEvents();
+            state.cancelled = progress.cancelled;
+            progress.label->setText(title + tr("\nWall %1   Picard %2\nLast residuals: wall %3   velocity %4   force %5")
+                .arg(state.wallStep.load()).arg(state.flowStep.load())
+                .arg(state.wallResidual.load(), 0, 'g', 3).arg(state.velocityResidual.load(), 0, 'g', 3)
+                .arg(state.forceResidual.load(), 0, 'g', 3));
+            progress.adjustSize();
+        }
         solved = task.get();
+        if (progress.cancelled)
+            throw std::runtime_error("Solve cancelled");
+        if (mode->currentIndex() == 3)
+            solved.electric = bio::solveElectromagnetics(solved.flow.lumen, solved.flow.velocity,
+                                                        magnet.tesla, magnet.conductivity);
     }
     else if (mode->currentIndex() == 1)
     {
@@ -393,14 +494,69 @@ bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bi
     return solved;
 }
 
-// Keep painting while the worker owns its input copies. The modal dialog
-// prevents geometry or material edits between the two solves.
-class SolveProgress final : public QProgressDialog
+void SolidPages::scan()
 {
-public:
-    using QProgressDialog::QProgressDialog;
-    void reject() override {}
-};
+    auto magnet = magneticInput();
+    if (magnet.tesla.isZero(0))
+    {
+        message->setText(tr("Specify a nonzero field direction for the scan."));
+        return;
+    }
+    const Eigen::Vector3d direction = magnet.tesla.normalized();
+    std::vector<double> fields{0};
+    for (const auto& token : strengths->text().split(','))
+    {
+        bool valid = false;
+        const double value = token.trimmed().toDouble(&valid);
+        if (!valid || !std::isfinite(value) || value < 0 || value > 100)
+        {
+            message->setText(tr("Enter comma-separated strengths from 0 to 100 T."));
+            return;
+        }
+        fields.push_back(value);
+    }
+    std::sort(fields.begin(), fields.end());
+    fields.erase(std::unique(fields.begin(), fields.end()), fields.end());
+    if (fields.size() < 2)
+    {
+        message->setText(tr("Include at least one positive strength."));
+        return;
+    }
+
+    // Restart from the same unloaded wall for each field, leaving the single solve intact.
+    const auto reference = inMetres(original);
+    const auto mesh = inMetres(source);
+    std::vector<MagneticScan::Row> rows;
+    try
+    {
+        SolveDialog progress(tabs);
+        for (double strength : fields)
+        {
+            magnet.tesla = direction * strength;
+            const auto title = tr("Scan %1 / %2   %3 T").arg(int(rows.size()+1)).arg(int(fields.size())).arg(strength);
+            const auto solved = solveGeometry(mesh, reference, magnet, progress, title);
+            const auto& f = solved.flow;
+            const auto& volts = solved.electric.potential;
+            const auto limits = std::minmax_element(volts.begin(), volts.end());
+            const double base = rows.empty() ? f.inletFlow : rows.front()[1];
+            const double change = base == 0 ? std::numeric_limits<double>::quiet_NaN()
+                                             : 100*(f.inletFlow-base)/base;
+            const auto peaks = solved.wall.peaks();
+            rows.push_back({strength, f.inletFlow, change, peaks[0], peaks[1],
+                            (*limits.second-*limits.first)*1e6, solved.electric.joulePower,
+                            f.residual, f.forceResidual});
+        }
+    }
+    catch (const std::exception& error)
+    {
+        message->setText(translatedError(error.what()));
+        return;
+    }
+    message->clear();
+    auto* results = new MagneticScan(rows, tabs);
+    results->setAttribute(Qt::WA_DeleteOnClose);
+    results->open();
+}
 
 void SolidPages::solve()
 {
@@ -409,25 +565,24 @@ void SolidPages::solve()
     {
         if (isHollow())
         {
-            SolveProgress progress(tr("Solving original geometry..."), QString(), 0, 0, tabs);
-            progress.setWindowModality(Qt::ApplicationModal);
-            progress.setWindowFlag(Qt::WindowCloseButtonHint, false);
-            progress.setCancelButton(nullptr);
-            if (mode->currentIndex() == 2)
-                progress.show();
+            SolveDialog progress(tabs);
+            const auto magnet = magneticInput();
             const auto reference = inMetres(original);
-            auto first = solveGeometry(reference, reference);
+            auto first = solveGeometry(reference, reference, magnet, progress, tr("Solving original geometry..."));
+            originalElectric = std::move(first.electric);
             originalFlow = std::move(first.flow);
             baseline = std::move(first.wall);
             if (source.points == original.points)
             {
+                electric = originalElectric;
                 flow = originalFlow;
                 result = baseline;
             }
             else
             {
-                progress.setLabelText(tr("Solving current geometry..."));
-                auto current = solveGeometry(inMetres(source), reference);
+                auto current = solveGeometry(inMetres(source), reference, magnet, progress,
+                                             tr("Solving current geometry..."));
+                electric = std::move(current.electric);
                 flow = std::move(current.flow);
                 result = std::move(current.wall);
             }
@@ -442,7 +597,9 @@ void SolidPages::solve()
         return;
     }
 
-    electricPanel->setVisible(!flow.velocity.empty());
+    if (mode->currentIndex() == 3)
+        addElectricFields();
+    electricPanel->setVisible(!flow.velocity.empty() && mode->currentIndex() != 3);
     tabs->setTabEnabled(resultsPage, true);
     tabs->setCurrentIndex(resultsPage);
 }
@@ -485,6 +642,11 @@ void SolidPages::solveElectric()
         electricMessage->setText(translatedError(error.what()));
         return;
     }
+    addElectricFields();
+}
+
+void SolidPages::addElectricFields()
+{
     field->addItem(tr("Potential (uV)"), Potential);
     field->addItem(tr("Electric field (V/m)"), Electric);
     field->addItem(tr("Current density (A/m2)"), Current);
@@ -626,6 +788,10 @@ void SolidPages::showField()
             electricMessage->setText(tr("Potential span %1 uV   Joule power %2 W")
                 .arg((*limits.second-*limits.first)*1e6, 0, 'g', 5).arg(em.joulePower, 0, 'g', 5));
         }
+        if (mode->currentIndex() == 3)
+            summary->setText(summary->text() + tr("\nVelocity residual %1   Force residual %2\n")
+                .arg(selected.velocityResidual, 0, 'g', 3).arg(selected.forceResidual, 0, 'g', 3)
+                + electricMessage->text());
         if (emId)
         {
             // Use a shared scale across both geometries, centred on zero for signed potential.

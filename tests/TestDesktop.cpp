@@ -1,4 +1,10 @@
 #include "MainWindow.h"
+#ifdef BIOVASCULAR_BUILD_MFEM
+#include "MagneticScan.h"
+#include <QLineEdit>
+#include <QFile>
+#include <QFileInfo>
+#endif
 #include "Translation.h"
 #include <QAction>
 #include <QApplication>
@@ -274,6 +280,117 @@ TEST(Desktop, HollowFullLengthReduction)
     window.findChild<QPushButton*>("fullRange")->click();
     ASSERT_EQ(end->value(), 6);
     EXPECT_EQ(window.findChild<QComboBox*>("meshRegion")->currentIndex(), 0);
+}
+
+TEST(Desktop, MagneticScanReference)
+{
+    // Verify that the published four-point example survives a table/CSV round trip.
+    QFile reference(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../docs/pressure/magnetic-scan.csv");
+    ASSERT_TRUE(reference.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto header = reference.readLine();
+    std::vector<MagneticScan::Row> rows;
+    while (!reference.atEnd())
+    {
+        const auto fields = reference.readLine().trimmed().split(',');
+        MagneticScan::Row row{};
+        ASSERT_EQ(fields.size(), row.size());
+        for (int i = 0; i < fields.size(); ++i)
+        {
+            bool ok = false;
+            row[i] = fields[i].toDouble(&ok);
+            ASSERT_TRUE(ok);
+        }
+        rows.push_back(row);
+    }
+    ASSERT_EQ(rows.size(), 4);
+    MainWindow window;
+    MagneticScan chart(rows, &window);
+    chart.show();
+    QApplication::processEvents();
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    if (!capture.isEmpty())
+        EXPECT_TRUE(chart.grab().save(capture + ".reference.png"));
+    auto* metric = chart.findChild<QComboBox*>();
+    const auto first = chart.grab();
+    metric->setCurrentIndex(4);
+    EXPECT_NE(first, chart.grab());
+    QTemporaryDir temp;
+    QFile csv(temp.filePath("reference.csv"));
+    ASSERT_TRUE(chart.saveCsv(csv.fileName()));
+    ASSERT_TRUE(csv.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_EQ(csv.readLine(), header);
+    for (const auto& row : rows)
+    {
+        const auto fields = csv.readLine().trimmed().split(',');
+        ASSERT_EQ(fields.size(), row.size());
+        for (int i = 0; i < fields.size(); ++i)
+            EXPECT_DOUBLE_EQ(fields[i].toDouble(), row[i]);
+    }
+}
+
+TEST(Desktop, MagneticWorkflow)
+{
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    window.findChild<QPushButton*>("createHollowTube")->click();
+    window.findChild<QPushButton*>("applyReduction")->click();
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    tabs->setCurrentIndex(1);
+    window.findChild<QComboBox*>("solveMode")->setCurrentIndex(3);
+    auto* run = window.findChild<QPushButton*>("runSolid");
+    auto* scan = window.findChild<QPushButton*>("scanField");
+    auto* label = window.findChild<QLabel*>("solveMessage");
+    auto* strengths = window.findChild<QLineEdit*>("scanStrengths");
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    QApplication::processEvents();
+    ASSERT_TRUE(scan->isVisible());
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".magnet.png"));
+    QTimer::singleShot(100, &window, [&window] {
+        if (auto* cancel = window.findChild<QPushButton*>("cancelSolve"))
+            cancel->click();
+    });
+    run->click();
+    EXPECT_FALSE(tabs->isTabEnabled(2));
+    EXPECT_TRUE(label->text().contains(QStringLiteral("取消")));
+    strengths->setText("-1");
+    scan->click();
+    EXPECT_TRUE(label->text().contains("100"));
+    const bool full = qEnvironmentVariableIsSet("BIOVASCULAR_FULL_SCAN");
+    strengths->setText(full ? "0,1.5,3,7" : "3,3");
+    if (!full)
+        window.findChild<QDoubleSpinBox*>("young")->setValue(100000);
+    scan->click();
+    QApplication::processEvents();
+    auto* table = window.findChild<QTableWidget*>("scanTable");
+    ASSERT_TRUE(table) << label->text().toStdString();
+    auto* dialog = dynamic_cast<MagneticScan*>(table->window());
+    ASSERT_TRUE(dialog);
+    EXPECT_EQ(table->rowCount(), full ? 4 : 2);
+    EXPECT_EQ(table->item(0,2)->text().toDouble(), 0);
+    EXPECT_LT(table->item(1,2)->text().toDouble(), 0);
+    EXPECT_GT(table->item(1,6)->text().toDouble(), 0);
+    QTemporaryDir temp;
+    const auto path = temp.filePath("scan.csv");
+    ASSERT_TRUE(dialog->saveCsv(path));
+    QFile csv(path);
+    ASSERT_TRUE(csv.open(QIODevice::ReadOnly));
+    EXPECT_EQ(csv.readAll().count('\n'), table->rowCount()+1);
+    if (!capture.isEmpty())
+    {
+        EXPECT_TRUE(dialog->grab().save(capture + ".scan.png"));
+        EXPECT_TRUE(dialog->saveCsv(capture + ".scan.csv"));
+    }
+    dialog->close();
+    if (!full)
+        window.findChild<QDoubleSpinBox*>("traction")->setValue(89.99);
+    run->click();
+    ASSERT_EQ(tabs->currentIndex(), 2) << label->text().toStdString();
+    EXPECT_EQ(window.findChild<QComboBox*>("solidField")->count(), 10);
+    EXPECT_FALSE(window.findChild<QPushButton*>("solveElectric")->isVisible());
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".feedback.png"));
 }
 
 TEST(Desktop, TwoWayFlow)

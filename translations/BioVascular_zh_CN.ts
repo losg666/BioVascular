@@ -273,6 +273,7 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>Solve cancelled</source><translation>计算已取消。</translation></message>
     <message><source>Invalid electromagnetic inputs</source><translation>电导率或电磁场输入无效。</translation></message>
     <message><source>Electric potential solve did not converge</source><translation>电势求解未收敛。</translation></message>
     <message><source>Wall iteration did not converge</source><translation>管壁迭代未收敛，请检查材料参数及压力。</translation></message>
@@ -454,6 +455,25 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Magnetohydrodynamics and wall elasticity</source><translation>电磁流固三场耦合</translation></message>
+    <message><source>Scan (T)</source><translation>扫描强度 (T)</translation></message>
+    <message><source>Scan field strength (current geometry)</source><translation>扫描磁场强度（当前几何）</translation></message>
+    <message><source>Lorentz feedback enabled. Insulated wall and ends.</source><translation>洛伦兹力反馈已启用，管壁与两端电绝缘。</translation></message>
+    <message><source>Cancel solve</source><translation>取消计算</translation></message>
+    <message><source>
+Wall %1   Picard %2
+Last residuals: wall %3   velocity %4   force %5</source><translation>
+管壁迭代 %1　流体迭代 %2
+上次残差　管壁 %3　速度 %4　电磁力 %5</translation></message>
+    <message><source>Specify a nonzero field direction for the scan.</source><translation>扫描需要非零磁场方向。</translation></message>
+    <message><source>Enter comma-separated strengths from 0 to 100 T.</source><translation>请输入 0 至 100 T 的扫描强度，用英文逗号分隔。</translation></message>
+    <message><source>Include at least one positive strength.</source><translation>请至少输入一个正的磁场强度。</translation></message>
+    <message><source>Scan %1 / %2   %3 T</source><translation>扫描 %1 / %2　%3 T</translation></message>
+    <message><source>
+Velocity residual %1   Force residual %2
+</source><translation>
+速度残差 %1　电磁力残差 %2
+</translation></message>
     <message><source>Electromagnetics (fixed flow)</source><translation>电磁计算（复用血流结果）</translation></message>
     <message><source>Conductivity</source><translation>血液电导率</translation></message>
     <message><source>B (T)  X / Y / Z</source><translation>磁场 (T)  X / Y / Z</translation></message>
@@ -617,5 +637,20 @@ Max von Mises   %2 (stress)</source>
         <source>Stop animation</source>
         <translation>停止动画</translation>
     </message>
+</context>
+<context>
+<name>MagneticScan</name>
+    <message><source>Magnetic scan - current geometry</source><translation>磁场扫描 · 当前几何</translation></message>
+    <message><source>Flow (mL/min)</source><translation>流量 (mL/min)</translation></message>
+    <message><source>Flow change (%)</source><translation>流量变化 (%)</translation></message>
+    <message><source>Peak u (mm)</source><translation>位移峰值 (mm)</translation></message>
+    <message><source>Peak stress (kPa)</source><translation>应力峰值 (kPa)</translation></message>
+    <message><source>Span (uV)</source><translation>电势极差 (μV)</translation></message>
+    <message><source>Power (W)</source><translation>焦耳功率 (W)</translation></message>
+    <message><source>Wall residual</source><translation>管壁残差</translation></message>
+    <message><source>Force residual</source><translation>电磁力残差</translation></message>
+    <message><source>Relative to 0 T. A dash indicates zero baseline flow. Small differences may be numerical.</source><translation>流量变化以 0 T 为基准。基准流量为零时显示短横线。微小差异可能来自数值误差。</translation></message>
+    <message><source>Export CSV</source><translation>导出 CSV</translation></message>
+    <message><source>Cannot save CSV.</source><translation>无法保存 CSV 文件。</translation></message>
 </context>
 </TS>

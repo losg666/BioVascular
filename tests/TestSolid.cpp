@@ -38,6 +38,10 @@ TEST(Electromagnetics, FieldReversalAndHeating)
     const auto reverse = bio::solveElectromagnetics(tube, velocity, {-3,0,0}, 0.7);
     const auto twice = bio::solveElectromagnetics(tube, velocity, {3,0,0}, 1.4);
     EXPECT_GT(forward.joulePower, 0);
+    double work = 0;
+    for (std::size_t i = 0; i < velocity.size(); ++i)
+        work += velocity[i].dot(forward.nodalForce[i]);
+    EXPECT_NEAR(work, -forward.joulePower, 1e-9*forward.joulePower);
     EXPECT_NEAR(twice.joulePower, 2*forward.joulePower, 1e-10);
     for (std::size_t i = 0; i < tube.cells.size(); ++i)
     {
@@ -89,6 +93,25 @@ TEST(Flow, MillimetreTubeInSI)
     for (const auto& point : flow.lumen.points)
         if (point.z() > 0.0059)
             EXPECT_EQ(point.z(), 0.006);
+}
+
+TEST(Flow, MagneticFeedback)
+{
+    auto tube = bio::makeHollowTube(1, 0.2);
+    for (auto& x : tube.points)
+        x *= 1e-3;
+    const auto off = bio::solveNavierStokes(tube, 1.33, 0, 0.0035, 1050);
+    const auto on = bio::solveNavierStokes(tube, 1.33, 0, 0.0035, 1050, {{7,0,0}, 0.7});
+    const auto reverse = bio::solveNavierStokes(tube, 1.33, 0, 0.0035, 1050, {{-7,0,0}, 0.7});
+    EXPECT_LT(on.inletFlow, off.inletFlow);
+    EXPECT_NEAR(on.inletFlow, reverse.inletFlow, off.inletFlow*1e-8);
+    EXPECT_NEAR(on.inletFlow, on.outletFlow, off.inletFlow*1e-6);
+    EXPECT_LE(on.forceResidual, 1e-9);
+    EXPECT_LE(on.velocityResidual, 1e-6);
+    bio::SolveProgress stop;
+    stop.cancelled = true;
+    EXPECT_THROW(bio::solveCoupledTube(tube, tube, 0.001, 1.2e6, 0.45, 1.33, 0, 0.0035, 1050,
+                                         {}, &stop), std::runtime_error);
 }
 
 TEST(Flow, TwoWay)

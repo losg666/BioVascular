@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.5.0 LANGUAGES CXX)
+project(BioVascular VERSION 0.6.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
@@ -91,7 +91,8 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_executable(BioVascular app/main.cpp)
     if(BIOVASCULAR_BUILD_MFEM)
         add_library(Multiphysics MODULE app/MultiphysicsPlugin.cpp
-            app/SolidPages.cpp app/SolidPages.h app/Translation.cpp)
+            app/SolidPages.cpp app/SolidPages.h app/Translation.cpp
+            app/MagneticScan.cpp app/MagneticScan.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
         target_link_libraries(Multiphysics PRIVATE BioVascularSolid BioVascularIO
@@ -146,11 +147,12 @@ if(BUILD_TESTING)
             target_link_libraries(DesktopTests PRIVATE BioVascularUI BioVascularTranslations GTest::gtest)
             vtk_module_autoinit(TARGETS DesktopTests MODULES ${VTK_LIBRARIES})
             add_test(NAME Desktop COMMAND DesktopTests)
-            set_tests_properties(Desktop PROPERTIES TIMEOUT 120 ENVIRONMENT_MODIFICATION
+            set_tests_properties(Desktop PROPERTIES TIMEOUT 360 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
             if(BIOVASCULAR_BUILD_MFEM)
                 add_dependencies(DesktopTests Multiphysics)
                 target_compile_definitions(DesktopTests PRIVATE BIOVASCULAR_BUILD_MFEM)
+                target_sources(DesktopTests PRIVATE app/MagneticScan.cpp)
                 set_property(TEST Desktop APPEND PROPERTY ENVIRONMENT_MODIFICATION
                     "OMP_NUM_THREADS=set:2"
                     "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")

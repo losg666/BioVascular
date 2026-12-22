@@ -8,7 +8,8 @@ namespace bio
 {
 CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference, double radius,
                                double young, double poisson, double inlet, double outlet,
-                               double viscosity, double density)
+                               double viscosity, double density, const MagneticField& magnetic,
+                               SolveProgress* progress)
 {
     if (!(radius > 0 && density > 0))
         throw std::invalid_argument("Invalid flow parameters");
@@ -20,8 +21,14 @@ CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference
     double rigid = 0;
     for (int step = 1; step <= 20; ++step)
     {
+        if (progress)
+        {
+            if (progress->cancelled)
+                throw std::runtime_error("Solve cancelled");
+            progress->wallStep = step;
+        }
         auto& flow = result.flow;
-        flow = solveNavierStokes(moved, inlet, outlet, viscosity, density);
+        flow = solveNavierStokes(moved, inlet, outlet, viscosity, density, magnetic, progress);
         if (step == 1)
             rigid = flow.inletFlow;
         flow.rigidFlow = rigid;
@@ -39,6 +46,12 @@ CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference
         }
         if (const auto error = checkDeformation(source, moved.points, 0); !error.empty())
             throw std::runtime_error(error);
+        if (progress)
+        {
+            progress->wallResidual = flow.residual;
+            if (progress->cancelled)
+                throw std::runtime_error("Solve cancelled");
+        }
         if (flow.residual < 1e-5)
             return result;
     }
