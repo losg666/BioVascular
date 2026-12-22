@@ -68,6 +68,9 @@
 </context>
 <context>
     <name>MainWindow</name>
+    <message><source>Mesh edges</source><translation>网格线</translation></message>
+    <message><source>Mesh quality</source><translation>网格质量</translation></message>
+    <message><source>Parameters</source><translation>参数面板</translation></message>
     <message>
         <location filename="../app/MainWindow.cpp" line="+66"/>
         <location line="+32"/>
@@ -82,7 +85,7 @@
     <message>
         <location line="+1"/>
         <source>Tube sample</source>
-        <translation>直管算例</translation>
+        <translation>实心直管</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -606,6 +609,12 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Straight</source><translation>等径直管</translation></message>
+    <message><source>Tapered</source><translation>渐细血管</translation></message>
+    <message><source>Focal stenosis</source><translation>局部狭窄</translation></message>
+    <message><source>Fusiform dilation</source><translation>梭形扩张</translation></message>
+    <message><source>Curved</source><translation>弯曲血管</translation></message>
+    <message><source>Vessel profile</source><translation>血管形态</translation></message>
     <message>
         <location filename="../app/SolidPages.cpp" line="-195"/>
         <source>Magnetohydrodynamics and wall elasticity</source>

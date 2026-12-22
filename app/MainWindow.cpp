@@ -2,7 +2,10 @@
 #include "Translation.h"
 #include <QTabWidget>
 #include <QScrollArea>
-#include <QScrollBar>
+#include <QTabBar>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QPushButton>
 #include "MoveNodes.h"
 #include "BranchSample.h"
 #include "TubeSample.h"
@@ -43,7 +46,7 @@
 
 MainWindow::MainWindow()
 {
-    resize(1240, 800);
+    resize(1440, 900);
 #ifdef Q_OS_WIN
     setFont(QFont("Microsoft YaHei UI", 10));
 #endif
@@ -55,7 +58,9 @@ MainWindow::MainWindow()
     model->SetMapper(mapper);
     model->VisibilityOff();
     model->GetProperty()->SetColor(0.20, 0.76, 0.73);
-    model->GetProperty()->EdgeVisibilityOn();
+    model->GetProperty()->EdgeVisibilityOff();
+    model->GetProperty()->SetSpecular(0.18);
+    model->GetProperty()->SetSpecularPower(24);
     model->GetProperty()->SetEdgeColor(0.09, 0.18, 0.23);
     renderer->AddActor(model);
     highlight->GetProperty()->SetColor(1, 0.85, 0.1);
@@ -63,15 +68,45 @@ MainWindow::MainWindow()
     highlight->GetProperty()->SetLineWidth(3);
     highlight->VisibilityOff();
     renderer->AddActor(highlight);
-    auto* bar = addToolBar(tr("Mesh"));
-    bar->setMovable(false);
-    bar->addAction(tr("Open..."), this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
-    bar->addAction(tr("Tube sample"), this, &MainWindow::loadSample);
-    bar->addAction(tr("Branch sample"), this, &MainWindow::loadBranch);
-    save = bar->addAction(tr("Export VTU..."), this, &MainWindow::exportMesh);
+    auto* header = new QWidget;
+    header->setObjectName("header");
+    auto* rows = new QVBoxLayout(header);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(0);
+    auto* strip = new QHBoxLayout;
+    strip->addWidget(new QLabel("   BioVascular    "));
+    ribbon = new QTabBar;
+    ribbon->setObjectName("ribbon");
+    ribbon->setDrawBase(false);
+    strip->addWidget(ribbon);
+    strip->addStretch();
+    rows->addLayout(strip);
+    auto* bar = new QToolBar;
+    bar->setIconSize(QSize(18, 18));
+    bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(0);
+    actions->addWidget(bar);
+    rows->addLayout(actions);
+    setMenuWidget(header);
+    header->setStyleSheet(R"(
+        #header { background:#142c44 }
+        #header QLabel { color:#70e1cf; font-weight:bold; font-size:16px }
+        QTabBar::tab { background:#142c44; color:#d9e6f0; padding:8px 24px }
+        QTabBar::tab:hover { background:#254968 }
+        QTabBar::tab:disabled { color:#879cac }
+        QTabBar::tab:selected { background:#f5f8fb; color:#135b69; border-top:3px solid #23bbab }
+        QToolBar { background:#f5f8fb; border:0; spacing:4px; padding:3px }
+        QToolButton { color:#19354b; padding:6px 9px; border:0; border-radius:4px }
+        QToolButton:disabled { color:#94a4b4 }
+        QToolButton:hover, QToolButton:checked { background:#d4eeec; color:#006c68 }
+        QToolBar::separator { background:#cbd6df; width:1px; margin:5px }
+    )");
+    bar->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Open..."), this, &MainWindow::openFile)->setShortcut(QKeySequence::Open);
+    save = bar->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Export VTU..."), this, &MainWindow::exportMesh);
     bar->addSeparator();
-    auto* undo = bar->addAction(tr("Undo"), this, &MainWindow::undoEdit);
-    auto* redo = bar->addAction(tr("Redo"), this, &MainWindow::redoEdit);
+    auto* undo = bar->addAction(style()->standardIcon(QStyle::SP_ArrowBack), tr("Undo"), this, &MainWindow::undoEdit);
+    auto* redo = bar->addAction(style()->standardIcon(QStyle::SP_ArrowForward), tr("Redo"), this, &MainWindow::redoEdit);
     undo->setEnabled(false);
     redo->setEnabled(false);
     connect(&history, &QUndoStack::canUndoChanged, undo, &QAction::setEnabled);
@@ -80,12 +115,31 @@ MainWindow::MainWindow()
     undo->setShortcut(QKeySequence::Undo);
     redo->setShortcut(QKeySequence::Redo);
     bar->addAction(tr("Reset view"), this, &MainWindow::resetView);
+    bar->addSeparator();
+    commands = new QToolBar;
+    commands->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    actions->addWidget(commands, 1);
     dock = new QDockWidget(tr("Tetrahedral mesh"), this);
-    dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    dock->setFeatures(QDockWidget::DockWidgetClosable);
+    dock->setMaximumWidth(460);
+    dock->setStyleSheet(R"(
+        QDockWidget::title { background:#e1ebf2; color:#15334c; padding:7px }
+        QTabWidget::pane { border:0 }
+        QScrollArea { border:0; background:#f5f8fb }
+        QPushButton { padding:6px; border:1px solid #c7d5df; border-radius:4px; background:white; color:#183750 }
+        QPushButton:hover { border-color:#14958d }
+        QPushButton#createHollowTube, QPushButton#runSolid, QPushButton#applyReduction { background:#087e79; color:white }
+        QPushButton:disabled { color:#9eaeba }
+        QComboBox, QDoubleSpinBox { min-height:25px }
+    )");
+    auto* panel = dock->toggleViewAction();
+    panel->setIconText(tr("Parameters"));
+    bar->addAction(panel);
     addDockWidget(Qt::RightDockWidgetArea, dock);
     tools = new QWidget;
+    tools->setFont(QFont("Microsoft YaHei UI", 9));
     auto* layout = new QVBoxLayout(tools);
-    dock->setTitleBarWidget(new QWidget);
+    dock->setWindowTitle(tr("Parameters"));
     tabs = new QTabWidget;
     tabs->setObjectName("workflow");
     dock->setWidget(tabs);
@@ -94,11 +148,54 @@ MainWindow::MainWindow()
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(tools);
     layout->setSpacing(5);
-    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
-    tabs->addTab(scroll, tr("Mesh"));
+    meshPages = new QStackedWidget;
+    auto* geometry = new QWidget;
+    auto* form = new QVBoxLayout(geometry);
+    meshPages->addWidget(geometry);
+    meshPages->addWidget(scroll);
+    tabs->addTab(meshPages, tr("Mesh"));
+    tabs->tabBar()->hide();
 
-    plugins.load({*this, tabs, layout, renderer, current.volume, statusBar(), bar, areaFormat});
+    // Plugins register pages in load order. Keep their page indices stable
+    // when the mesh page swaps between geometry and quality controls.
+    plugins.load({*this, tabs, form, renderer, current.volume, statusBar(), commands, areaFormat});
+    commands->clear();
+    if (form->isEmpty())
+        form->addWidget(new QLabel(tr("Tetrahedral mesh")));
+    form->addStretch();
+    commands->addAction(tr("Tube sample"), this, &MainWindow::loadSample);
+    commands->addAction(tr("Branch sample"), this, &MainWindow::loadBranch);
+    commands->addSeparator();
+    auto* edges = commands->addAction(tr("Mesh edges"));
+    edges->setCheckable(true);
+    connect(edges, &QAction::toggled, this, [this](bool checked) {
+        model->GetProperty()->SetEdgeVisibility(checked || inspect->isChecked());
+        renderWindow->Render();
+    });
+    inspect = commands->addAction(tr("Mesh quality"));
+    inspect->setObjectName("meshQuality");
+    inspect->setCheckable(true);
+    meshPages->addActions(commands->actions());
+    connect(inspect, &QAction::toggled, this, [this, edges](bool checked) {
+        meshPages->setCurrentIndex(checked ? 1 : 0);
+        dock->setWindowTitle(checked ? tr("Mesh quality") : tr("Parameters"));
+        resizeDocks({dock}, {checked ? 450 : 360}, Qt::Horizontal);
+        mapper->SetScalarVisibility(checked);
+        model->GetProperty()->SetEdgeVisibility(checked || edges->isChecked());
+        table->clearSelection();
+        renderWindow->Render();
+    });
+    for (int i = 0; i < tabs->count(); ++i)
+    {
+        ribbon->addTab(tabs->tabText(i));
+        ribbon->setTabEnabled(i, tabs->isTabEnabled(i));
+        tabs->widget(i)->installEventFilter(this);
+    }
+    connect(ribbon, &QTabBar::currentChanged, tabs, &QTabWidget::setCurrentIndex);
+    connect(ribbon, &QTabBar::tabBarClicked, dock, &QWidget::show);
+    connect(inspect, &QAction::triggered, dock, &QWidget::show);
     summary = new QLabel;
+    summary->setWordWrap(true);
     summary->setObjectName("qualitySummary");
     layout->addWidget(summary);
     histogram = new QualityHistogram(tools);
@@ -112,6 +209,7 @@ MainWindow::MainWindow()
     filter->addRow(tr("Show scaled J below"), threshold);
     layout->addLayout(filter);
     count = new QLabel;
+    count->setWordWrap(true);
     layout->addWidget(count);
     table = new QTableWidget(0, 4);
     table->setHorizontalHeaderLabels({tr("ID"), tr("Scaled J"), tr("Volume"), tr("Edge ratio")});
@@ -119,15 +217,27 @@ MainWindow::MainWindow()
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->verticalHeader()->hide();
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    table->setMinimumWidth(365);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setStretchLastSection(true);
+    table->setMinimumWidth(290);
     layout->addWidget(table, 1);
 
     connect(threshold, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::filterCells);
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
-    scroll->setMinimumWidth(tools->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
+    resizeDocks({dock}, {360}, Qt::Horizontal);
     connect(&history, &QUndoStack::indexChanged, &plugins, &PluginManager::meshEdited);
     connect(tabs, &QTabWidget::currentChanged, this, &MainWindow::changePage);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::EnabledChange)
+    {
+        const int page = tabs->indexOf(qobject_cast<QWidget*>(watched));
+        if (page >= 0)
+            ribbon->setTabEnabled(page, tabs->isTabEnabled(page));
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 MainWindow::~MainWindow()
@@ -160,8 +270,14 @@ bool MainWindow::replaceGeometry(bio::MeshData mesh, const QString& title, const
 
 void MainWindow::changePage(int page)
 {
-    if (page != 0)
-        table->clearSelection();
+    ribbon->setCurrentIndex(page);
+    inspect->setChecked(false);
+    commands->clear();
+    commands->addActions(tabs->widget(page)->actions());
+    dock->setWindowTitle(tabs->tabText(page));
+    dock->show();
+    resizeDocks({dock}, {page == 0 ? 360 : 450}, Qt::Horizontal);
+    table->clearSelection();
     model->SetVisibility(!plugins.activatePage(page));
     renderer->ResetCameraClippingRange();
     renderWindow->Render();
@@ -215,6 +331,8 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin 
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
     history.setUndoLimit(bytes ? int(std::clamp<std::size_t>((256u << 20) / bytes, 1, 32)) : 1);
     const bool volume = !current.volume.cells.empty();
+    inspect->setEnabled(volume);
+    inspect->setChecked(false);
     dock->setVisible(volume);
     save->setEnabled(volume);
     renderer->GetActiveCamera()->ParallelProjectionOff();
@@ -271,7 +389,7 @@ void MainWindow::refreshMesh(bool initial)
     current.data->GetCellData()->SetScalars(colors);
     mapper->SetScalarModeToUseCellData();
     mapper->SetColorModeToDirectScalars();
-    mapper->ScalarVisibilityOn();
+    mapper->SetScalarVisibility(inspect->isChecked());
     if (initial)
     {
         originalBins = bins;

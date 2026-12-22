@@ -59,6 +59,11 @@ private:
     vtkNew<vtkActor> model;
     vtkNew<vtkActor> highlight;
 
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    class QTabBar* ribbon;
+    class QToolBar* commands;
+    class QStackedWidget* meshPages;
+    QAction* inspect;
     QTabWidget* tabs;
     QString areaFormat;
     PluginManager plugins;

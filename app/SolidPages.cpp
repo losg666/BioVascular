@@ -5,8 +5,11 @@
 #include <vtkCellArray.h>
 #include <vtkPolyData.h>
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 #include "VtkMesh.h"
 #include <QComboBox>
+#include <QAction>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -41,6 +44,11 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     : host(context.host), tabs(context.tabs), source(context.mesh), renderer(context.renderer)
 {
     auto* tube = new QFormLayout;
+    profile = new QComboBox;
+    profile->setObjectName("vesselProfile");
+    profile->addItems({tr("Straight"), tr("Tapered"), tr("Focal stenosis"),
+                       tr("Fusiform dilation"), tr("Curved")});
+    tube->addRow(tr("Vessel profile"), profile);
     radius = new QDoubleSpinBox;
     thickness = new QDoubleSpinBox;
     radius->setObjectName("innerRadius");
@@ -181,6 +189,9 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     auto* run = new QPushButton(tr("Solve"));
     run->setObjectName("runSolid");
     panel->addWidget(run);
+    auto* solveAction = new QAction(run->text(), scroll);
+    scroll->addAction(solveAction);
+    connect(solveAction, &QAction::triggered, run, &QPushButton::click);
     scanButton = new QPushButton(tr("Scan field strength (current geometry)"));
     scanButton->setObjectName("scanField");
     panel->addWidget(scanButton);
@@ -191,8 +202,11 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     panel->addWidget(message);
     panel->addStretch();
 
+    auto* resultScroll = new QScrollArea;
+    resultScroll->setWidgetResizable(true);
     auto* results = new QWidget;
-    resultsPage = tabs->addTab(results, tr("Results"));
+    resultScroll->setWidget(results);
+    resultsPage = tabs->addTab(resultScroll, tr("Results"));
     panel = new QVBoxLayout(results);
     panel->addWidget(new QLabel(tr("<b>Full-load results</b>")));
     geometry = new QComboBox;
@@ -206,6 +220,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     panel->addWidget(field);
     summary = new QLabel;
     summary->setObjectName("solidSummary");
+    summary->setWordWrap(true);
     summary->setMinimumHeight(3 * results->fontMetrics().lineSpacing());
     summary->setMinimumWidth(260);
     panel->addWidget(summary);
@@ -219,6 +234,11 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     play->setObjectName("playSolid");
     play->setCheckable(true);
     panel->addWidget(play);
+    animationAction = new QAction(play->text(), resultScroll);
+    resultScroll->addAction(animationAction);
+    animationAction->setCheckable(true);
+    connect(play, &QPushButton::toggled, animationAction, &QAction::setChecked);
+    connect(animationAction, &QAction::triggered, play, &QPushButton::click);
 
     electricPanel = new QGroupBox(tr("Electromagnetics (fixed flow)"));
     electricPanel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -282,10 +302,34 @@ SolidPages::~SolidPages()
 
 void SolidPages::createHollowTube()
 {
-    if (host.replaceGeometry(bio::makeHollowTube(radius->value(), thickness->value()),
-                             QCoreApplication::translate("MainWindow", "Hollow tube"),
-                             QCoreApplication::translate("MainWindow", "Wall %1")))
-        configure(radius->value());
+    const double r = radius->value();
+    auto straight = bio::makeHollowTube(r, thickness->value());
+    auto vessel = straight;
+    // Move each cross-section as a unit in Z planes. A radial offset preserves
+    // wall thickness and keeps the lumen and wall node numbering aligned.
+    for (auto& point : vessel.points)
+    {
+        const double t = point.z() / 6.0;
+        const double wave = std::sin(std::numbers::pi * t);
+        double offset = 0;
+        switch (profile->currentIndex())
+        {
+        case 1: offset = -0.25 * r * t; break;
+        case 2: offset = -0.4 * r * std::pow(wave, 8); break;
+        case 3: offset = 0.5 * r * std::pow(wave, 4); break;
+        case 4: point.x() += 0.8 * wave * wave; break;
+        }
+        if (offset != 0)
+            point.head<2>() *= 1 + offset / point.head<2>().norm();
+    }
+    if (!host.replaceGeometry(std::move(vessel), profile->currentText(),
+                              QCoreApplication::translate("MainWindow", "Wall %1")))
+        return;
+
+    // MFEM tags the inner boundary by radius on the straight template only.
+    // The original comparison and all integrations use the selected profile.
+    boundaryReference = std::move(straight);
+    configure(r);
 }
 
 void SolidPages::meshReplaced(MeshOrigin origin)
@@ -524,7 +568,7 @@ void SolidPages::scan()
     }
 
     // Restart from the same unloaded wall for each field, leaving the single solve intact.
-    const auto reference = inMetres(original);
+    const auto reference = inMetres(boundaryReference);
     const auto mesh = inMetres(source);
     std::vector<MagneticScan::Row> rows;
     try
@@ -567,8 +611,8 @@ void SolidPages::solve()
         {
             SolveDialog progress(tabs);
             const auto magnet = magneticInput();
-            const auto reference = inMetres(original);
-            auto first = solveGeometry(reference, reference, magnet, progress, tr("Solving original geometry..."));
+            const auto reference = inMetres(boundaryReference);
+            auto first = solveGeometry(inMetres(original), reference, magnet, progress, tr("Solving original geometry..."));
             originalElectric = std::move(first.electric);
             originalFlow = std::move(first.flow);
             baseline = std::move(first.wall);
@@ -681,6 +725,7 @@ void SolidPages::showField()
     const auto& em = initial ? originalElectric : electric;
     const auto& selected = initial ? originalFlow : flow;
     play->setVisible(!fluid);
+    animationAction->setVisible(!fluid);
     scale->setVisible(!fluid);
     play->setEnabled(!fluid);
     scale->setEnabled(!fluid);

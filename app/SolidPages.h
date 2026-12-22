@@ -54,7 +54,9 @@ private:
     void advance();
 
     WorkbenchHost& host;
+    QComboBox* profile;
     QDoubleSpinBox *radius, *thickness;
+    bio::MeshData boundaryReference;
     int calculationPage, resultsPage;
     QTabWidget* tabs;
     const bio::MeshData& source;
@@ -85,6 +87,7 @@ private:
     QComboBox *clamp = nullptr, *field;
     QLabel* summary;
     QPushButton* play;
+    class QAction* animationAction;
     QTimer timer;
     int frame = 0;
 };

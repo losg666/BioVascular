@@ -13,6 +13,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QScrollArea>
 #include <vtkCamera.h>
 #include <QLabel>
@@ -647,6 +648,41 @@ TEST(Desktop, CompareHollowTube)
     EXPECT_EQ(restored, view->grabFramebuffer());
 }
 
+TEST(Desktop, VesselRibbon)
+{
+    MainWindow window;
+    window.show();
+    auto* ribbon = window.findChild<QTabBar*>("ribbon");
+    auto* profile = window.findChild<QComboBox*>("vesselProfile");
+    auto* create = window.findChild<QPushButton*>("createHollowTube");
+    auto* inspect = window.findChild<QAction*>("meshQuality");
+    auto* quality = window.findChild<QLabel*>("qualitySummary");
+    ASSERT_TRUE(ribbon && profile && create && inspect && quality);
+    ASSERT_EQ(profile->count(), 5);
+    const int solve = ribbon->count() - 2;
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    for (int i = 0; i < profile->count(); ++i)
+    {
+        ribbon->setCurrentIndex(0);
+        profile->setCurrentIndex(i);
+        create->click();
+        QApplication::processEvents();
+        ASSERT_TRUE(ribbon->isTabEnabled(solve));
+        EXPECT_FALSE(ribbon->isTabEnabled(solve + 1));
+        EXPECT_FALSE(quality->isVisible());
+        if (!capture.isEmpty())
+            EXPECT_TRUE(window.grab().save(capture + QString(".vessel%1.png").arg(i)));
+        inspect->trigger();
+        QApplication::processEvents();
+        EXPECT_TRUE(quality->isVisible());
+        if (i == 2 && !capture.isEmpty())
+            EXPECT_TRUE(window.grab().save(capture + ".quality.png"));
+        ribbon->setCurrentIndex(solve);
+        window.findChild<QPushButton*>("runSolid")->click();
+        ASSERT_EQ(ribbon->currentIndex(), solve + 1) << i;
+    }
+}
+
 TEST(Desktop, HollowTubePressure)
 {
     MainWindow window;
@@ -675,6 +711,7 @@ TEST(Desktop, HollowTubePressure)
     run->click();
     ASSERT_EQ(tabs->currentIndex(), results) << summary->text().toStdString();
     const auto first = summary->text();
+    QApplication::processEvents();
     if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
         EXPECT_TRUE(window.grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".pressure.png"));
     field->setCurrentIndex(1);

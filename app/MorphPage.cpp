@@ -50,6 +50,7 @@ MorphPage::MorphPage(const WorkbenchContext& context) : context(context)
     editCage = bar->addAction(tr("Edit cage"));
     editCage->setObjectName("editCage");
     editCage->setCheckable(true);
+    scroll->addAction(editCage);
     layout->addWidget(new QLabel(tr("<b>Local narrowing along Z</b>")));
     auto* form = new QFormLayout;
     start = new IntervalSpinBox;
