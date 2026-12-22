@@ -81,6 +81,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_include_directories(BioVascularIO PUBLIC io)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
+        app/Workbench.h app/PluginManager.cpp app/PluginManager.h
         app/Translation.h app/Translation.cpp
         app/CageView.h app/CageView.cpp
         app/MoveNodes.h app/MoveNodes.cpp
@@ -89,10 +90,14 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
     if(BIOVASCULAR_BUILD_MFEM)
-        target_sources(BioVascularUI PRIVATE app/SolidPages.cpp app/SolidPages.h)
-        target_compile_definitions(BioVascularUI PUBLIC BIOVASCULAR_BUILD_MFEM)
-        target_link_libraries(BioVascularUI PRIVATE BioVascularSolid)
-        target_link_libraries(BioVascular PRIVATE mfem)
+        add_library(Multiphysics MODULE app/MultiphysicsPlugin.cpp
+            app/SolidPages.cpp app/SolidPages.h app/Translation.cpp)
+        set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
+        target_link_libraries(Multiphysics PRIVATE BioVascularSolid BioVascularIO
+            Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
+        vtk_module_autoinit(TARGETS Multiphysics MODULES ${VTK_LIBRARIES})
+        add_dependencies(BioVascular Multiphysics)
         get_target_property(mfem_type mfem TYPE)
         if(WIN32 AND mfem_type STREQUAL "SHARED_LIBRARY")
             add_custom_command(TARGET BioVascular POST_BUILD COMMAND ${CMAKE_COMMAND} -E
@@ -144,7 +149,10 @@ if(BUILD_TESTING)
             set_tests_properties(Desktop PROPERTIES TIMEOUT 120 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
             if(BIOVASCULAR_BUILD_MFEM)
+                add_dependencies(DesktopTests Multiphysics)
+                target_compile_definitions(DesktopTests PRIVATE BIOVASCULAR_BUILD_MFEM)
                 set_property(TEST Desktop APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                    "OMP_NUM_THREADS=set:2"
                     "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
             endif()
         endif()

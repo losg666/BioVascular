@@ -1,11 +1,8 @@
 #include "MainWindow.h"
 #include "Translation.h"
-#ifdef BIOVASCULAR_BUILD_MFEM
-#include "SolidPages.h"
 #include <QTabWidget>
 #include <QScrollArea>
 #include <QScrollBar>
-#endif
 #include "MoveNodes.h"
 #include "SectionArea.h"
 #include "BranchSample.h"
@@ -109,7 +106,6 @@ MainWindow::MainWindow()
     addDockWidget(Qt::RightDockWidgetArea, dock);
     tools = new QWidget;
     auto* layout = new QVBoxLayout(tools);
-#ifdef BIOVASCULAR_BUILD_MFEM
     dock->setTitleBarWidget(new QWidget);
     tabs = new QTabWidget;
     tabs->setObjectName("workflow");
@@ -122,29 +118,7 @@ MainWindow::MainWindow()
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     tabs->addTab(scroll, tr("Mesh"));
 
-    auto* tube = new QFormLayout;
-    radius = new QDoubleSpinBox;
-    thickness = new QDoubleSpinBox;
-    radius->setObjectName("innerRadius");
-    thickness->setObjectName("wallThickness");
-    radius->setRange(0.1, 5);
-    thickness->setRange(0.01, 2);
-    radius->setSuffix(" mm");
-    thickness->setSuffix(" mm");
-    radius->setValue(1);
-    thickness->setValue(0.2);
-    radius->setSingleStep(0.05);
-    thickness->setSingleStep(0.05);
-    tube->addRow(tr("Inner radius"), radius);
-    tube->addRow(tr("Wall thickness"), thickness);
-    layout->addLayout(tube);
-    auto* create = new QPushButton(tr("Create hollow tube"));
-    create->setObjectName("createHollowTube");
-    layout->addWidget(create);
-    connect(create, &QPushButton::clicked, this, &MainWindow::createHollowTube);
-#else
-    dock->setWidget(tools);
-#endif
+    plugins.load({*this, tabs, layout, renderer, current.volume});
     summary = new QLabel;
     summary->setObjectName("qualitySummary");
     layout->addWidget(summary);
@@ -220,13 +194,9 @@ MainWindow::MainWindow()
     connect(apply, &QPushButton::clicked, this, &MainWindow::applyReduction);
     connect(threshold, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &MainWindow::filterCells);
     connect(table, &QTableWidget::itemSelectionChanged, this, &MainWindow::locateCell);
-#ifdef BIOVASCULAR_BUILD_MFEM
-    solid = new SolidPages(tabs, renderer, current.volume);
     scroll->setMinimumWidth(tools->minimumSizeHint().width() + scroll->verticalScrollBar()->sizeHint().width());
-    connect(&history, &QUndoStack::indexChanged, solid, &SolidPages::invalidate);
-    tabs->setTabEnabled(SolidPages::Calculation, false);
+    connect(&history, &QUndoStack::indexChanged, &plugins, &PluginManager::meshEdited);
     connect(tabs, &QTabWidget::currentChanged, this, &MainWindow::changePage);
-#endif
 }
 
 MainWindow::~MainWindow()
@@ -242,43 +212,35 @@ void MainWindow::loadSample()
     bio::VtkMesh sample;
     sample.volume = bio::makeTubeSample();
     sample.data = bio::makeGrid(sample.volume);
-    if (!installMesh(std::move(sample), tr("Synthetic tube")))
-        return;
-#ifdef BIOVASCULAR_BUILD_MFEM
-    solid->configure(0);
-#endif
+    installMesh(std::move(sample), tr("Synthetic tube"), true);
 }
 
-#ifdef BIOVASCULAR_BUILD_MFEM
-void MainWindow::createHollowTube()
+bool MainWindow::replaceGeometry(bio::MeshData mesh, const QString& title, const QString& format)
 {
     bio::VtkMesh sample;
-    sample.volume = bio::makeHollowTube(radius->value(), thickness->value());
+    sample.volume = std::move(mesh);
     sample.data = bio::makeGrid(sample.volume);
-    if (installMesh(std::move(sample), tr("Hollow tube")))
-    {
-        solid->configure(radius->value());
-        // Equal radii should have the same apparent width at either end.
-        renderer->GetActiveCamera()->ParallelProjectionOn();
-        resetView();
-    }
+    if (!installMesh(std::move(sample), title))
+        return false;
+    areaFormat = format;
+    renderer->GetActiveCamera()->ParallelProjectionOn();
+    resetView();
+    return true;
 }
 
 void MainWindow::changePage(int page)
 {
-    const bool editing = page == SolidPages::Mesh;
+    const bool editing = page == 0;
     if (!editing)
     {
         editCage->setChecked(false);
         table->clearSelection();
     }
     editCage->setEnabled(editing && !current.volume.cells.empty());
-    model->SetVisibility(page != SolidPages::Results);
-    solid->displayResults(page == SolidPages::Results);
+    model->SetVisibility(!plugins.activatePage(page));
     renderer->ResetCameraClippingRange();
     renderWindow->Render();
 }
-#endif
 
 void MainWindow::loadBranch()
 {
@@ -347,18 +309,16 @@ void MainWindow::loadFile(const QString& path)
     installMesh(std::move(mesh), QFileInfo(path).fileName());
 }
 
-bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
+bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSample)
 {
     if (!confirmReplacement())
         return false;
     editCage->setChecked(false);
     history.clear();
-#ifdef BIOVASCULAR_BUILD_MFEM
-    tabs->setCurrentIndex(SolidPages::Mesh);
-    tabs->setTabEnabled(SolidPages::Calculation, false);
-    solid->invalidate();
-#endif
+    tabs->setCurrentIndex(0);
     current = std::move(mesh);
+    areaFormat.clear();
+    plugins.meshReplaced(tubeSample);
     setWindowTitle(name + "[*] - BioVascular");
     // Keep at most 32 steps and target a 256 MiB coordinate history budget.
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
@@ -376,9 +336,7 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name)
 
 void MainWindow::refreshMesh(bool initial)
 {
-#ifdef BIOVASCULAR_BUILD_MFEM
-    tabs->setCurrentIndex(SolidPages::Mesh);
-#endif
+    tabs->setCurrentIndex(0);
     mapper->SetInputData(current.data);
     model->VisibilityOn();
     statusBar()->showMessage(tr("%1 nodes   |   %2 cells   |   %3")
@@ -530,10 +488,8 @@ void MainWindow::commitPoints(bio::Positions points)
     const QString change = before > 0 ? QString::number(100 * (after / before - 1), 'f', 2) + "%" : tr("N/A");
     section->setText(tr("Area at Z=%1 (units^2)\n%2 -> %3  (%4)")
         .arg(z).arg(before).arg(after).arg(change));
-#ifdef BIOVASCULAR_BUILD_MFEM
-    if (solid->isHollow() && tabs->isTabEnabled(SolidPages::Calculation))
-        section->setText(tr("Wall %1").arg(section->text()));
-#endif
+    if (!areaFormat.isEmpty())
+        section->setText(areaFormat.arg(section->text()));
     history.push(new MoveNodes(current.volume.points, std::move(points)));
     current.data = bio::makeGrid(current.volume);
     refreshMesh();

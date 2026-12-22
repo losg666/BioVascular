@@ -33,9 +33,30 @@
 #include <cmath>
 #include <numbers>
 
-SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshData& mesh)
-    : QObject(pages), tabs(pages), source(mesh), renderer(scene)
+SolidPages::SolidPages(const WorkbenchContext& context)
+    : host(context.host), tabs(context.tabs), source(context.mesh), renderer(context.renderer)
 {
+    auto* tube = new QFormLayout;
+    radius = new QDoubleSpinBox;
+    thickness = new QDoubleSpinBox;
+    radius->setObjectName("innerRadius");
+    thickness->setObjectName("wallThickness");
+    radius->setRange(0.1, 5);
+    thickness->setRange(0.01, 2);
+    radius->setSuffix(" mm");
+    thickness->setSuffix(" mm");
+    radius->setValue(1);
+    thickness->setValue(0.2);
+    radius->setSingleStep(0.05);
+    thickness->setSingleStep(0.05);
+    tube->addRow(QCoreApplication::translate("MainWindow", "Inner radius"), radius);
+    tube->addRow(QCoreApplication::translate("MainWindow", "Wall thickness"), thickness);
+    context.meshTools->addLayout(tube);
+    auto* create = new QPushButton(QCoreApplication::translate("MainWindow", "Create hollow tube"));
+    create->setObjectName("createHollowTube");
+    context.meshTools->addWidget(create);
+    connect(create, &QPushButton::clicked, this, &SolidPages::createHollowTube);
+
     // Only the result actor owns a deformed display copy. The camera and renderer stay shared.
     actor->VisibilityOff();
     actor->SetMapper(mapper);
@@ -54,7 +75,7 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     legend->VisibilityOff();
     renderer->AddActor2D(legend);
     auto* calculation = new QWidget;
-    tabs->addTab(calculation, tr("Calculation"));
+    calculationPage = tabs->addTab(calculation, tr("Calculation"));
     auto* panel = new QVBoxLayout(calculation);
     panel->addWidget(new QLabel(tr("<b>Material and loading</b>")));
     mode = new QComboBox;
@@ -125,7 +146,7 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     panel->addStretch();
 
     auto* results = new QWidget;
-    tabs->addTab(results, tr("Results"));
+    resultsPage = tabs->addTab(results, tr("Results"));
     panel = new QVBoxLayout(results);
     panel->addWidget(new QLabel(tr("<b>Full-load results</b>")));
     geometry = new QComboBox;
@@ -204,9 +225,36 @@ SolidPages::SolidPages(QTabWidget* pages, vtkRenderer* scene, const bio::MeshDat
     for (auto* input : {young, poisson, traction, outlet, viscosity, density})
         connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::invalidate);
     invalidate();
+    tabs->setTabEnabled(calculationPage, false);
 }
 
-SolidPages::~SolidPages() = default;
+SolidPages::~SolidPages()
+{
+    renderer->RemoveActor(actor);
+    renderer->RemoveActor2D(legend);
+}
+
+void SolidPages::createHollowTube()
+{
+    if (host.replaceGeometry(bio::makeHollowTube(radius->value(), thickness->value()),
+                             QCoreApplication::translate("MainWindow", "Hollow tube"),
+                             QCoreApplication::translate("MainWindow", "Wall %1")))
+        configure(radius->value());
+}
+
+void SolidPages::meshReplaced(bool tubeSample)
+{
+    invalidate();
+    tabs->setTabEnabled(calculationPage, false);
+    if (tubeSample)
+        configure(0);
+}
+
+bool SolidPages::activatePage(int page)
+{
+    displayResults(page == resultsPage);
+    return page == resultsPage;
+}
 
 void SolidPages::configure(double innerRadius)
 {
@@ -230,7 +278,7 @@ void SolidPages::configure(double innerRadius)
     traction->setSingleStep(isHollow() ? 0.01 : 1);
     traction->setValue(isHollow() ? 90 : 10);
     updateMode();
-    tabs->setTabEnabled(Calculation, true);
+    tabs->setTabEnabled(calculationPage, true);
 }
 
 void SolidPages::updateMode()
@@ -266,9 +314,9 @@ void SolidPages::updateMode()
 
 void SolidPages::invalidate()
 {
-    if (tabs->currentIndex() == Results)
-        tabs->setCurrentIndex(Calculation);
-    tabs->setTabEnabled(Results, false);
+    if (tabs->currentIndex() == resultsPage)
+        tabs->setCurrentIndex(calculationPage);
+    tabs->setTabEnabled(resultsPage, false);
     result = {};
     baseline = {};
     flow = {};
@@ -395,8 +443,8 @@ void SolidPages::solve()
     }
 
     electricPanel->setVisible(!flow.velocity.empty());
-    tabs->setTabEnabled(Results, true);
-    tabs->setCurrentIndex(Results);
+    tabs->setTabEnabled(resultsPage, true);
+    tabs->setCurrentIndex(resultsPage);
 }
 
 enum ElectricFieldId { Potential = 1, Electric, Current, Lorentz, Heat };

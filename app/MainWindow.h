@@ -2,10 +2,8 @@
 
 #include "QtCompat.h"
 #include <QCoreApplication>
-#ifdef BIOVASCULAR_BUILD_MFEM
-class SolidPages;
+#include "PluginManager.h"
 class QTabWidget;
-#endif
 
 #include "VtkMesh.h"
 #include "MeshQuality.h"
@@ -25,7 +23,7 @@ class vtkDataSetMapper;
 class vtkRenderer;
 class vtkGenericOpenGLRenderWindow;
 
-class MainWindow : public QMainWindow
+class MainWindow : public QMainWindow, private WorkbenchHost
 {
     Q_DECLARE_TR_FUNCTIONS(MainWindow)
 public:
@@ -40,7 +38,8 @@ private:
     bool confirmReplacement();
     void openFile();
     bool exportMesh();
-    bool installMesh(bio::VtkMesh mesh, const QString& name);
+    bool installMesh(bio::VtkMesh mesh, const QString& name, bool tubeSample = false);
+    bool replaceGeometry(bio::MeshData mesh, const QString& title, const QString& areaFormat) override;
     void loadBranch();
     void findRegions();
     void clearRegions();
@@ -72,13 +71,10 @@ private:
     bio::ControlPlane controls;
 
     QAction* editCage;
-#ifdef BIOVASCULAR_BUILD_MFEM
-    void createHollowTube();
     void changePage(int page);
     QTabWidget* tabs;
-    SolidPages* solid;
-    QDoubleSpinBox *radius, *thickness;
-#endif
+    PluginManager plugins;
+    QString areaFormat;
     class QPushButton* apply;
     QAction* save;
     class QDockWidget* dock;

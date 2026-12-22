@@ -23,6 +23,30 @@
 #include <vtkRendererCollection.h>
 #include <gtest/gtest.h>
 
+TEST(Desktop, WorkbenchPerWindow)
+{
+    MainWindow first;
+    auto* tabs = first.findChild<QTabWidget*>("workflow");
+    ASSERT_TRUE(tabs);
+#ifdef BIOVASCULAR_BUILD_MFEM
+    ASSERT_EQ(tabs->count(), 3);
+    EXPECT_FALSE(tabs->isTabEnabled(1));
+    {
+        MainWindow second;
+        second.loadSample();
+        auto* other = second.findChild<QTabWidget*>("workflow");
+        ASSERT_TRUE(other);
+        EXPECT_TRUE(other->isTabEnabled(1));
+        EXPECT_FALSE(tabs->isTabEnabled(1));
+    }
+    first.loadSample();
+    EXPECT_TRUE(tabs->isTabEnabled(1));
+#else
+    EXPECT_EQ(tabs->count(), 1);
+    EXPECT_FALSE(first.findChild<QPushButton*>("createHollowTube"));
+#endif
+}
+
 TEST(Desktop, ChineseErrors)
 {
     EXPECT_EQ(translatedError("Degenerate cell 9007199254740993"), QStringLiteral("单元 9007199254740993 已退化"));

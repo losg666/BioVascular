@@ -1,5 +1,5 @@
 #pragma once
-#include "QtCompat.h"
+#include "Workbench.h"
 #include <QCoreApplication>
 #include "TubeElectromagnetics.h"
 #include "TubeCoupling.h"
@@ -20,19 +20,23 @@ class vtkPointSet;
 class vtkRenderer;
 class vtkScalarBarActor;
 
-class SolidPages final : public QObject
+class SolidPages final : public QObject, public Workbench
 {
     Q_DECLARE_TR_FUNCTIONS(SolidPages)
 public:
-    enum Page { Mesh, Calculation, Results };
-    SolidPages(QTabWidget* tabs, vtkRenderer* renderer, const bio::MeshData& source);
+    explicit SolidPages(const WorkbenchContext& context);
     ~SolidPages() override;
+    void meshReplaced(bool tubeSample) override;
+    void meshEdited() override { invalidate(); }
+    bool activatePage(int page) override;
+
+private:
+    void createHollowTube();
     void configure(double innerRadius);
     void invalidate();
     void displayResults(bool visible);
     bool isHollow() const { return initialRadius > 0; }
 
-private:
     void updateMode();
     bio::CoupledResult solveGeometry(const bio::MeshData& mesh, const bio::MeshData& reference);
     void solve();
@@ -43,6 +47,9 @@ private:
     void animate(bool playing);
     void advance();
 
+    WorkbenchHost& host;
+    QDoubleSpinBox *radius, *thickness;
+    int calculationPage, resultsPage;
     QTabWidget* tabs;
     const bio::MeshData& source;
     bio::ElasticResult result;
