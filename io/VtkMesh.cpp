@@ -1,5 +1,8 @@
 #include "VtkMesh.h"
 #include "MeshValidation.h"
+#include "VesselMesh.h"
+#include <vtkIntArray.h>
+#include <climits>
 
 #include <vtkCellData.h>
 #include <vtkCommand.h>
@@ -148,7 +151,35 @@ std::string readMesh(const std::string& path, VtkMesh& output)
 
     if (volume)
     {
-        const auto problem = validateMesh(mesh);
+        auto* cells = data->GetCellData();
+        auto* regions = cells->GetArray("RegionId");
+        auto* faces = cells->GetArray("FaceTags");
+        if (cells->HasArray("RegionId") || cells->HasArray("FaceTags"))
+        {
+            if (!regions || !faces || regions->GetNumberOfComponents() != 1 ||
+                faces->GetNumberOfComponents() != 4)
+                return "Incomplete vessel tags";
+            for (auto* array : {regions, faces})
+                if (array->GetNumberOfTuples() != data->GetNumberOfCells() ||
+                    array->GetDataType() == VTK_FLOAT || array->GetDataType() == VTK_DOUBLE)
+                    return "Incomplete vessel tags";
+            for (vtkIdType i = 0; i < data->GetNumberOfCells(); ++i)
+            {
+                const double region = regions->GetComponent(i, 0);
+                if (region != 1 && region != 2)
+                    return "Invalid vessel region";
+                VesselCell cell{int(region)};
+                for (int j = 0; j < 4; ++j)
+                {
+                    const double tag = faces->GetComponent(i, j);
+                    if (tag < 0 || tag > INT_MAX)
+                        return "Invalid vessel boundary";
+                    cell.faces[j] = int(tag);
+                }
+                mesh.vessel.push_back(cell);
+            }
+        }
+        const auto problem = mesh.vessel.empty() ? validateMesh(mesh) : validateVessel(mesh);
         if (!problem.empty())
             return problem;
     }
@@ -173,6 +204,21 @@ vtkSmartPointer<vtkPointSet> makeGrid(const MeshData& mesh)
     }
     setIds(grid->GetPointData(), "GlobalNodeID", mesh.nodeIds);
     setIds(grid->GetCellData(), "GlobalElementID", mesh.cellIds);
+    if (!mesh.vessel.empty())
+    {
+        vtkNew<vtkIntArray> regions;
+        vtkNew<vtkIntArray> faces;
+        regions->SetName("RegionId");
+        faces->SetName("FaceTags");
+        faces->SetNumberOfComponents(4);
+        for (const auto& cell : mesh.vessel)
+        {
+            regions->InsertNextValue(cell.region);
+            faces->InsertNextTypedTuple(cell.faces.data());
+        }
+        grid->GetCellData()->AddArray(regions);
+        grid->GetCellData()->AddArray(faces);
+    }
     return grid;
 }
 }

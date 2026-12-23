@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.7.0 LANGUAGES CXX)
+project(BioVascular VERSION 0.10.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
@@ -13,7 +13,7 @@ add_library(BioVascularCore STATIC
     core/SectionArea.h core/SectionArea.cpp
     core/TubeSample.h core/TubeSample.cpp
     core/BranchSample.h core/BranchSample.cpp
-    core/MeshValidation.h core/MeshValidation.cpp
+    core/MeshValidation.h core/MeshValidation.cpp core/VesselMesh.h core/VesselMesh.cpp
     core/MeshQuality.h core/MeshQuality.cpp
     core/BernsteinBasis.h core/BernsteinBasis.cpp
     core/TetrahedronGeometry.h
@@ -103,7 +103,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_dependencies(BioVascular Morph)
     if(BIOVASCULAR_BUILD_MFEM)
         add_library(Multiphysics MODULE app/Workbench.h app/MultiphysicsPlugin.cpp
-            app/SolidPages.cpp app/SolidPages.h app/Translation.cpp
+            app/SolidPages.cpp app/SolidPages.h app/PulseBoundary.cpp app/Translation.cpp
             app/MagneticScan.cpp app/MagneticScan.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
@@ -153,6 +153,12 @@ if(BUILD_TESTING)
         add_test(NAME MeshIO COMMAND BioVascularIOTests WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/io-tests")
         set_tests_properties(MeshIO PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>")
+        if(BIOVASCULAR_BUILD_MFEM)
+            target_link_libraries(BioVascularIOTests PRIVATE BioVascularSolid)
+            target_compile_definitions(BioVascularIOTests PRIVATE BIOVASCULAR_BUILD_MFEM)
+            set_property(TEST MeshIO APPEND PROPERTY ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
+        endif()
         if(BIOVASCULAR_TEST_DESKTOP)
             add_executable(DesktopTests tests/TestDesktop.cpp)
             add_dependencies(DesktopTests Morph)

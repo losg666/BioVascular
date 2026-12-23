@@ -40,7 +40,7 @@ CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference
             const Eigen::Vector3d delta = source.points[i] + result.wall.displacement[i] - moved.points[i];
             if (!delta.allFinite())
                 throw std::runtime_error("Wall iteration did not converge");
-            if (i%3 == 0)
+            if (!source.vessel.empty() || i%3 == 0)
                 flow.residual = std::max(flow.residual, delta.norm()/radius);
             moved.points[i] += 0.9 * delta;
         }

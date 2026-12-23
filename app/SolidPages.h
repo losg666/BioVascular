@@ -12,6 +12,9 @@ class vtkActor;
 #include <vtkSmartPointer.h>
 
 class QComboBox;
+class QGroupBox;
+class QTableWidget;
+class QFormLayout;
 class SolveDialog;
 class QLineEdit;
 class QSpinBox;
@@ -49,6 +52,20 @@ private:
     bio::MagneticField magneticInput() const;
     void addElectricFields();
     void solve();
+    static constexpr double pascalsPerMmHg = 133.322387415;
+    static void toDisplayUnits(bio::FlowResult& fluid);
+    QTableWidget* portTable;
+    bool fluidOnly = false;
+    void configurePorts();
+    void createBoundaries(QFormLayout* form);
+    void chooseWaveform();
+    void exportPulse();
+    bio::PulseSettings pulseSettings() const;
+    QComboBox* inletType;
+    QLineEdit* wavePath;
+    QPushButton *browseWave, *exportButton;
+    QGroupBox* rcr[2];
+    QDoubleSpinBox *proximal[2], *distal[2], *compliance[2];
     void solvePulse();
     void drawPulse();
     QWidget* pulsePanel;

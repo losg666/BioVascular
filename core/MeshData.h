@@ -12,6 +12,13 @@ using CellId = std::int64_t;
 using TetCell = std::array<std::size_t, 4>;
 enum class BranchPort : unsigned char { None, Inlet, Left, Right };
 
+struct VesselCell
+{
+    int region; // 1 lumen, 2 wall
+    std::array<int, 4> faces; // opposite each local vertex
+    bool operator==(const VesselCell&) const = default;
+};
+
 struct MeshData
 {
     Positions points;
@@ -21,6 +28,7 @@ struct MeshData
     std::vector<CellId> cellIds;
     // Generated Y meshes retain cap membership as coordinates change.
     std::vector<BranchPort> branchPorts;
+    std::vector<VesselCell> vessel;
 
     Tetrahedron tetrahedron(std::size_t index) const
     {

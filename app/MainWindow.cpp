@@ -222,6 +222,7 @@ MainWindow::MainWindow()
     count->setWordWrap(true);
     layout->addWidget(count);
     table = new QTableWidget(0, 4);
+    table->setObjectName("qualityCells");
     table->setHorizontalHeaderLabels({tr("ID"), tr("Scaled J"), tr("Volume"), tr("Edge ratio")});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);

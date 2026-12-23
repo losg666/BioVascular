@@ -4,7 +4,7 @@
 
 ## 插件装在哪里
 
-桌面构建默认生成 `Morph`，启用 `BIOVASCULAR_BUILD_MFEM` 后还会生成 `Multiphysics`。两者均可单独部署。工作台接口已升级到 `org.biovascular.WorkbenchPlugin/2.2`，旧插件需重新编译。Windows 下默认的 VS2026 Debug 目录如下。
+桌面构建默认生成 `Morph`，启用 `BIOVASCULAR_BUILD_MFEM` 后还会生成 `Multiphysics`。两者均可单独部署。工作台接口已升级到 `org.biovascular.WorkbenchPlugin/2.3`，旧插件需重新编译。Windows 下默认的 VS2026 Debug 目录如下。
 
 ```text
 build/solid/Debug/
@@ -20,7 +20,7 @@ build/solid/Debug/
 | --- | --- |
 | 缺少变形页或编辑控制笼按钮 | 检查 `Morph.dll` 和接口版本 |
 | 几何创建列表里没有空心管 | 核对启动的 EXE、对应配置下的 DLL 和依赖。查看调试输出里的 `Skipping incompatible workbench` 或 `Cannot load workbench` |
-| 有计算页，但无法选中 | 创建实心直管、空心直管或空心分叉管。导入文件和实心分叉管不启用计算 |
+| 有计算页，但无法选中 | 创建实心直管、空心直管或空心分叉管。也可打开带 RegionId 与 FaceTags 的 VTU。无标记文件和实心分叉管不启用计算 |
 | 结果页变灰 | 修改几何、撤销重做或变更求解参数会清除旧结果，重新求解后恢复 |
 | 更新插件后界面不变 | 确认替换的是当前配置下的 DLL，并重新启动应用 |
 

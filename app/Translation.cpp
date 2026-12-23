@@ -23,6 +23,21 @@ QString translatedError(const std::string& error)
 {
     // Core, IO and MFEM stay independent of Qt. Preserve IDs as text, including 64-bit IDs.
     static const char* const messages[] = {
+        QT_TRANSLATE_NOOP("MeshError", "Incomplete vessel tags"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid vessel region"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid vessel interface or interior face"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid vessel boundary"),
+        QT_TRANSLATE_NOOP("MeshError", "Missing vessel boundary"),
+        QT_TRANSLATE_NOOP("MeshError", "Vessel port has no free velocity node"),
+        QT_TRANSLATE_NOOP("MeshError", "Missing vessel region"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid outlet pressure"),
+        QT_TRANSLATE_NOOP("MeshError", "Wrong waveform CSV header"),
+        QT_TRANSLATE_NOOP("MeshError", "Cannot open waveform CSV"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid waveform samples"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid pulse boundary"),
+        QT_TRANSLATE_NOOP("MeshError", "Expected a closed waveform starting at zero seconds"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid Windkessel parameters"),
+        QT_TRANSLATE_NOOP("MeshError", "Inlet flow constraint failed"),
         QT_TRANSLATE_NOOP("MeshError", "Below quality limit at cell %1"),
         QT_TRANSLATE_NOOP("MeshError", "Clamp one end of the tube"),
         QT_TRANSLATE_NOOP("MeshError", "Could not read a nonempty mesh"),

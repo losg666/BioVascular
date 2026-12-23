@@ -1,6 +1,11 @@
 #include "SolidPages.h"
 #include "Translation.h"
 #include "TubeSample.h"
+#include "VesselMesh.h"
+#include <Eigen/Geometry>
+#include <QTableWidget>
+#include <QStandardItemModel>
+#include <QHeaderView>
 #include "BranchSample.h"
 #include "TubeCoupling.h"
 #include <vtkCellArray.h>
@@ -41,7 +46,6 @@
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
 #include <vtkTextProperty.h>
-static constexpr double pascalsPerMmHg = 133.322387415;
 static constexpr int pulseMode = 4;
 
 SolidPages::SolidPages(const WorkbenchContext& context)
@@ -133,6 +137,15 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     mode->addItems({tr("Uniform pressure"), tr("Stokes + wall elasticity"), tr("Two-way Navier-Stokes"),
                     tr("Magnetohydrodynamics and wall elasticity"), tr("Pulsatile flow (rigid wall)")});
     panel->addWidget(mode);
+    portTable = new QTableWidget(0, 5);
+    portTable->setObjectName("vesselPorts");
+    portTable->setHorizontalHeaderLabels({"mmHg", "RCR", "R1", "R2", "C"});
+    portTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    portTable->setMinimumHeight(145);
+    portTable->setToolTip(tr("Outlet ID / pressure (mmHg), R1 and R2 (mmHg s/mL), C (mL/mmHg)"));
+    portTable->hide();
+    panel->addWidget(portTable);
+    connect(portTable, &QTableWidget::cellChanged, this, &SolidPages::invalidate);
     auto* inputs = new QFormLayout;
     panel->addLayout(inputs);
     young = new QDoubleSpinBox;
@@ -220,6 +233,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     pulseInputs->addRow(tr("Max step (s)"), maxStep);
     pulseInputs->addRow(tr("Cycles"), cycles);
     pulseInputs->addRow(tr("Save every N steps"), saveEvery);
+    createBoundaries(pulseInputs);
     panel->addWidget(pulsePanel);
     magneticPanel = new QWidget;
     auto* magneticInputs = new QFormLayout(magneticPanel);
@@ -302,6 +316,10 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     timeSlider = new QSlider(Qt::Horizontal);
     timeSlider->setObjectName("pulseTime");
     panel->addWidget(timeSlider);
+    exportButton = new QPushButton(tr("Export sections and wall indices (CSV)"));
+    exportButton->setObjectName("exportPulse");
+    panel->addWidget(exportButton);
+    connect(exportButton, &QPushButton::clicked, this, &SolidPages::exportPulse);
     connect(timeSlider, &QSlider::valueChanged, this, &SolidPages::showField);
     scale = new QDoubleSpinBox;
     scale->setRange(0, 1000);
@@ -430,7 +448,12 @@ void SolidPages::meshReplaced(MeshOrigin origin)
 {
     invalidate();
     tabs->setTabEnabled(calculationPage, false);
-    if (origin == MeshOrigin::Tube)
+    if (!source.vessel.empty())
+    {
+        boundaryReference = source;
+        configure(bio::inletRadius(source));
+    }
+    else if (origin == MeshOrigin::Tube)
         configure(0);
 }
 
@@ -438,6 +461,34 @@ bool SolidPages::activatePage(int page)
 {
     displayResults(page == resultsPage);
     return page == resultsPage;
+}
+
+void SolidPages::configurePorts()
+{
+    const auto tags = bio::outletTags(source);
+    fluidOnly = !tags.empty() && !bio::hasSolid(source);
+    auto* items = static_cast<QStandardItemModel*>(mode->model());
+    items->item(0)->setEnabled(!fluidOnly);
+    items->item(3)->setEnabled(!fluidOnly);
+    mode->setItemText(1, fluidOnly ? tr("Rigid Stokes") : tr("Stokes + wall elasticity"));
+    mode->setItemText(2, fluidOnly ? tr("Rigid Navier-Stokes") : tr("Two-way Navier-Stokes"));
+    QSignalBlocker blocker(portTable);
+    portTable->setRowCount(int(tags.size()));
+    for (int i = 0; i < int(tags.size()); ++i)
+    {
+        portTable->setVerticalHeaderItem(i, new QTableWidgetItem(QString::number(tags[i])));
+        const QString defaults[] = {"89.99", "", "0.05", "0.25", "0.4"};
+        for (int j = 0; j < 5; ++j)
+        {
+            auto* item = new QTableWidgetItem(defaults[j]);
+            if (j == 1)
+            {
+                item->setCheckState(Qt::Unchecked);
+                item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+            }
+            portTable->setItem(i, j, item);
+        }
+    }
 }
 
 void SolidPages::configure(double innerRadius)
@@ -448,13 +499,14 @@ void SolidPages::configure(double innerRadius)
         poisson->setValue(innerRadius > 0 ? 0.45 : 0.3);
     }
     initialRadius = innerRadius;
+    configurePorts();
     original = isHollow() ? source : bio::MeshData{};
     geometry->setVisible(isHollow());
     geometry->setCurrentIndex(0);
     clamp->setVisible(!isHollow());
     clampLabel->setVisible(!isHollow());
     mode->setVisible(isHollow());
-    mode->setCurrentIndex(0);
+    mode->setCurrentIndex(fluidOnly ? pulseMode : 0);
     traction->setRange(isHollow() ? 0 : -1e6, 1e6);
     young->setSuffix(isHollow() ? " MPa" : "");
     young->setSingleStep(isHollow() ? 0.1 : 1);
@@ -478,18 +530,32 @@ void SolidPages::updateMode()
     pulsePanel->setVisible(pulse);
     timeSlider->setVisible(pulse);
     curve->setVisible(pulse);
-    geometry->setVisible(isHollow() && !pulse);
-    young->setEnabled(!pulse);
-    poisson->setEnabled(!pulse);
+    exportButton->setVisible(pulse);
+    const bool csv = pulse && inletType->currentIndex() != 0;
+    wavePath->setEnabled(csv);
+    browseWave->setEnabled(csv);
+    traction->setEnabled(!csv);
+    amplitude->setEnabled(!csv);
+    heartRate->setEnabled(!csv);
+    geometry->setVisible(isHollow() && !pulse && !fluidOnly);
+    young->setEnabled(!pulse && !fluidOnly);
+    poisson->setEnabled(!pulse && !fluidOnly);
     play->setText(pulse ? tr("Play time steps") : tr("Animate deformation"));
     animationAction->setText(play->text());
     field->clear();
-    if (!pulse)
+    if (!pulse && !fluidOnly)
         field->addItems({tr("Displacement magnitude"), tr("von Mises stress")});
-    outlet->setVisible(hasFlow);
-    outletLabel->setVisible(hasFlow);
+    const bool tagged = !source.vessel.empty();
+    portTable->setVisible(tagged && hasFlow);
+    for (int j = 1; j < portTable->columnCount(); ++j)
+        portTable->setColumnHidden(j, !pulse);
+    rcr[0]->setVisible(!tagged);
+    outlet->setVisible(hasFlow && !tagged);
+    outletLabel->setVisible(hasFlow && !tagged);
     const bool branch = !source.branchPorts.empty();
+    rcr[1]->setVisible(branch);
     outletLabel->setText(branch ? tr("Left outlet pressure") : tr("Outlet pressure"));
+    rightOutletLabel->setText(pulse && rcr[1]->isChecked() ? tr("Right reference pressure") : tr("Right outlet pressure"));
     rightOutlet->setVisible(hasFlow && branch);
     rightOutletLabel->setVisible(hasFlow && branch);
     viscosity->setVisible(hasFlow);
@@ -499,6 +565,8 @@ void SolidPages::updateMode()
         loadLabel->setText(tr("Inlet pressure"));
         description->setText(tr("Steady flow, no slip. Only pressure loads the wall. All ends fixed."));
         field->addItems({tr("Flow speed (section)"), tr("Fluid pressure")});
+        if (tagged)
+            field->setItemText(fluidOnly || pulse ? 0 : 2, tr("Flow speed (cut)"));
         if (hasInertia)
         {
             description->setText(tr("Steady two-way coupling. Pressure and shear load the fixed-end wall."));
@@ -506,11 +574,17 @@ void SolidPages::updateMode()
             if (pulse)
             {
                 loadLabel->setText(tr("Mean inlet pressure"));
-                description->setText(tr("Sinusoidal inlet, constant outlet pressures, starting from rest."));
+                field->addItems({"TAWSS (Pa)", "OSI", "RRT (1/Pa)"});
+                if (rcr[0]->isChecked())
+                    outletLabel->setText(branch ? tr("Left reference pressure") : tr("Reference pressure"));
+                description->setText(tr("Rigid wall, initially at rest. With RCR, outlet pressure is the distal reference."));
             }
             if (mode->currentIndex() == 3)
                 description->setText(tr("Lorentz feedback enabled. Insulated wall and ends."));
         }
+        if (tagged)
+            description->setText(pulse ? portTable->toolTip() :
+                tr("Set pressure in mmHg for each outlet ID. Geometry in mm."));
         return;
     }
     loadLabel->setText(isHollow() ? tr("Internal pressure") : tr("Axial traction"));
@@ -589,11 +663,26 @@ bio::MagneticField SolidPages::magneticInput() const
 
 bio::OutletPressures SolidPages::outletPressures() const
 {
-    const double left = outlet->value() * pascalsPerMmHg;
-    return {left, source.branchPorts.empty() ? left : rightOutlet->value() * pascalsPerMmHg};
+    if (source.vessel.empty())
+    {
+        const double left = outlet->value() * pascalsPerMmHg;
+        if (source.branchPorts.empty())
+            return left;
+        return {left, rightOutlet->value() * pascalsPerMmHg};
+    }
+    std::vector<double> values;
+    for (int i = 0; i < portTable->rowCount(); ++i)
+    {
+        bool ok = false;
+        const double value = portTable->item(i, 0)->text().toDouble(&ok);
+        if (!ok || !std::isfinite(value))
+            throw std::invalid_argument("Invalid outlet pressure");
+        values.push_back(value*pascalsPerMmHg);
+    }
+    return bio::OutletPressures(std::move(values));
 }
 
-static void toDisplayUnits(bio::FlowResult& fluid)
+void SolidPages::toDisplayUnits(bio::FlowResult& fluid)
 {
     for (auto& point : fluid.lumen.points)
         point *= 1000;
@@ -604,6 +693,14 @@ static void toDisplayUnits(bio::FlowResult& fluid)
     for (auto& pressure : fluid.wallPressure)
         pressure /= pascalsPerMmHg;
     constexpr double mlPerMinute = 60e6;
+    for (auto& section : fluid.sections)
+    {
+        section.pressure /= pascalsPerMmHg;
+        section.area *= 1e6;
+        section.flow *= mlPerMinute;
+    }
+    for (auto& pressure : fluid.boundaryPressure)
+        pressure /= pascalsPerMmHg;
     fluid.inletFlow *= mlPerMinute;
     fluid.outletFlow *= mlPerMinute;
     fluid.leftFlow *= mlPerMinute;
@@ -730,8 +827,7 @@ void SolidPages::scan()
 
 void SolidPages::solvePulse()
 {
-    const bio::PulseSettings pulse{heartRate->value(), amplitude->value()*pascalsPerMmHg,
-                                    maxStep->value(), cycles->value(), saveEvery->value()};
+    const auto pulse = pulseSettings();
     SolveDialog progress(tabs);
     bio::SolveProgress state;
     progress.show();
@@ -763,6 +859,25 @@ void SolidPages::drawPulse()
         .arg(selected.time, 0, 'g', 6).arg(timeSlider->value()+1).arg(int(frames.size()))
         .arg(selected.inletFlow).arg(*pressure.first, 0, 'f', 5).arg(*pressure.second, 0, 'f', 5)
         .arg(*std::max_element(selected.shearMagnitude.begin(), selected.shearMagnitude.end())));
+
+    const auto& cycle = frames.back().cycle;
+    QString status = tr("One cycle only, periodicity unknown");
+    if (cycle.relativeFlowError)
+    {
+        const double flowError = *cycle.relativeFlowError;
+        const double pressureError = *cycle.relativePressureError;
+        status = std::max(flowError, pressureError) <= 0.01 ? tr("Port cycles converged") : tr("Port cycles not converged");
+        status += tr("\nFlow %1%   Pressure %2%").arg(100*flowError, 0, 'g', 3).arg(100*pressureError, 0, 'g', 3);
+    }
+    summary->setText(summary->text() + "\n" + status + tr("\nLast cycle indices: TAWSS, OSI, RRT"));
+    for (std::size_t i = 0; i < selected.sections.size(); ++i)
+    {
+        const auto& section = selected.sections[i];
+        if (section.area > 0)
+            summary->setText(summary->text() + tr("\n%1: %2 mm², %3 mmHg")
+                .arg(i == 0 ? tr("Inlet") : tr("Outlet %1").arg(section.tag))
+                .arg(section.area, 0, 'g', 4).arg(section.pressure, 0, 'f', 5));
+    }
 
     // Plot saved samples at physical times. The last interval may be shorter.
     double low = 0, high = 0;
@@ -810,6 +925,17 @@ void SolidPages::solve()
     {
         if (mode->currentIndex() == pulseMode)
             solvePulse();
+        else if (fluidOnly)
+        {
+            const auto mesh = inMetres(source);
+            const auto inlet = traction->value()*pascalsPerMmHg;
+            auto steady = mode->currentIndex() == 1 ?
+                bio::solveStokes(mesh, inlet, outletPressures(), viscosity->value()) :
+                bio::solveNavierStokes(mesh, inlet, outletPressures(), viscosity->value(), density->value());
+            toDisplayUnits(steady);
+            timeSlider->setRange(0, 0);
+            frames.push_back(std::move(steady));
+        }
         else if (isHollow())
         {
             SolveDialog progress(tabs);
@@ -925,15 +1051,18 @@ void SolidPages::showField()
     const bool fluid = index >= 2;
     const bool speed = index == 2;
     const int emId = field->currentData().toInt();
-    const bool shear = !emId && index == 4;
+    const bool averaged = pulse && index >= 5;
+    if (averaged)
+        play->setChecked(false);
+    const bool shear = !emId && (index == 4 || averaged);
     const bool emCells = emId >= Electric;
     const auto& em = initial ? originalElectric : electric;
     const auto& selected = pulse ? frames[timeSlider->value()] : initial ? originalFlow : flow;
-    play->setVisible(pulse || !fluid);
-    animationAction->setVisible(pulse || !fluid);
-    animationAction->setEnabled(!pulse || frames.size() > 1);
+    play->setVisible(mode->currentIndex() == pulseMode || !fluid);
+    animationAction->setVisible(mode->currentIndex() == pulseMode || !fluid);
+    animationAction->setEnabled(!pulse || (!averaged && frames.size() > 1));
     scale->setVisible(!fluid);
-    play->setEnabled(pulse ? frames.size() > 1 : !fluid);
+    play->setEnabled(pulse ? !averaged && frames.size() > 1 : !fluid);
     scale->setEnabled(!fluid);
     vtkNew<vtkDoubleArray> data;
     if (fluid)
@@ -946,10 +1075,13 @@ void SolidPages::showField()
             vtkNew<vtkPolyData> surface;
             vtkNew<vtkPoints> points;
             vtkNew<vtkCellArray> faces;
+            const auto& cycle = frames.empty() ? selected.cycle : frames.back().cycle;
+            const auto& values = index == 5 ? cycle.tawss : index == 6 ? cycle.osi :
+                                 index == 7 ? cycle.rrt : selected.shearMagnitude;
             for (std::size_t node = 0; node < selected.lumen.points.size(); ++node)
             {
                 points->InsertNextPoint(selected.lumen.points[node].data());
-                data->InsertNextValue(selected.shearMagnitude[node]);
+                data->InsertNextValue(values[node]);
             }
             for (const auto& face : selected.wettedFaces)
             {
@@ -976,14 +1108,34 @@ void SolidPages::showField()
             // Each branch layer has two arcs, both ordered from +Y to -Y.
             const auto groups = selected.lumen.branchPorts.empty() ? bio::tubeLayers : 3 * 2 * bio::branchLayers;
             const auto perLayer = selected.lumen.cells.size() / groups;
+            // Imported tets have no layer order. Cut by centroid in the
+            // narrowest bounding-box direction and retain original point IDs.
+            const bool tagged = !selected.lumen.vessel.empty();
+            Eigen::AlignedBox3d bounds;
+            Eigen::Index axis = 0;
+            if (tagged)
+            {
+                for (const auto& point : half.points)
+                    bounds.extend(point);
+                bounds.sizes().minCoeff(&axis);
+            }
             for (std::size_t i = 0; i < selected.lumen.cells.size(); ++i)
-                if (i % perLayer < perLayer/2)
+            {
+                if (tagged)
                 {
-                    half.cells.push_back(selected.lumen.cells[i]);
-                    half.cellIds.push_back(selected.lumen.cellIds[i]);
-                    if (emCells)
-                        data->InsertNextValue(cellValue(em, emId, i));
+                    double sum = 0;
+                    for (auto n : selected.lumen.cells[i])
+                        sum += half.points[n][axis];
+                    if (sum > 4*bounds.center()[axis])
+                        continue;
                 }
+                else if (i % perLayer >= perLayer/2)
+                    continue;
+                half.cells.push_back(selected.lumen.cells[i]);
+                half.cellIds.push_back(selected.lumen.cellIds[i]);
+                if (emCells)
+                    data->InsertNextValue(cellValue(em, emId, i));
+            }
             grid = bio::makeGrid(half);
             if (speed)
                 for (const auto& velocity : selected.velocity)
@@ -1000,13 +1152,28 @@ void SolidPages::showField()
         else
             grid->GetPointData()->SetScalars(data);
     }
+    else if (!source.vessel.empty())
+    {
+        const auto& mesh = initial ? original : source;
+        bio::MeshData solid;
+        solid.points = mesh.points;
+        solid.nodeIds = mesh.nodeIds;
+        for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+            if (mesh.vessel[i].region == 2)
+            {
+                solid.cells.push_back(mesh.cells[i]);
+                solid.cellIds.push_back(mesh.cellIds[i]);
+            }
+        grid = bio::makeGrid(solid);
+    }
     else
         grid = bio::makeGrid(initial ? original : source);
     mapper->SetInputData(grid);
     if (stress)
     {
-        for (double value : active.vonMises)
-            data->InsertNextValue(value);
+        for (std::size_t i = 0; i < active.vonMises.size(); ++i)
+            if (source.vessel.empty() || source.vessel[i].region == 2)
+                data->InsertNextValue(active.vonMises[i]);
         grid->GetCellData()->SetScalars(data);
     }
     else if (!fluid)
@@ -1021,11 +1188,23 @@ void SolidPages::showField()
     double maximum = data->GetRange()[1];
     if (pulse)
     {
-        drawPulse();
+        if (mode->currentIndex() == pulseMode)
+            drawPulse();
+        else
+            summary->setText(tr("Inlet flow (mL/min) %1").arg(selected.inletFlow));
         // Keep the same colour scale throughout playback, including reverse flow.
         minimum = speed || shear ? 0 : selected.pressure.front();
+        if (averaged)
+        {
+            maximum = 0;
+            for (vtkIdType i = 0; i < data->GetNumberOfTuples(); ++i)
+                if (std::isfinite(data->GetValue(i)))
+                    maximum = std::max(maximum, data->GetValue(i));
+        }
         for (const auto& sample : frames)
         {
+            if (averaged)
+                break;
             if (speed)
             {
                 for (const auto& u : sample.velocity)
@@ -1106,6 +1285,10 @@ void SolidPages::showField()
         summary->setText(tr("Max displacement   %1 (length)\nMax von Mises   %2 (stress)")
             .arg(peak[0]).arg(peak[1]));
     // Avoid magnifying round-off in a uniform stress field.
+    if (!selected.lumen.vessel.empty())
+        for (std::size_t i = 1; i < selected.sections.size(); ++i)
+            summary->setText(summary->text() + tr("\nOutlet %1 (mL/min) %2")
+                .arg(selected.sections[i].tag).arg(selected.sections[i].flow, 0, 'g', 5));
     if (!selected.lumen.branchPorts.empty())
         summary->setText(summary->text() + tr("\nLeft outlet (mL/min)   %1\nRight outlet (mL/min)   %2")
             .arg(selected.leftFlow, 0, 'g', 5).arg(selected.rightFlow, 0, 'g', 5));
@@ -1113,6 +1296,7 @@ void SolidPages::showField()
     const double high = maximum > minimum ? maximum : 1;
     const double low = !isHollow() && range[0] < high * 0.999 ? range[0] : minimum;
     vtkNew<vtkColorTransferFunction> colors;
+    colors->SetNanColor(0.6, 0.6, 0.6);
     colors->AddRGBPoint(low, 0.12, 0.32, 0.86);
     if (emId == Potential && maximum > 0)
         colors->AddRGBPoint(0, 0.97, 0.97, 0.97);
@@ -1134,6 +1318,8 @@ void SolidPages::showField()
         static const char* titles[] = {"", "Phi (uV)", "E (V/m)", "J (A/m2)", "F (N/m3)", "Q (W/m3)"};
         legend->SetTitle(titles[emId]);
     }
+    else if (averaged)
+        legend->SetTitle(field->currentText().toUtf8().constData());
     else if (fluid)
         legend->SetTitle(shear ? "WSS (Pa)" : speed ? "|v| (cm/s)" : "p (mmHg)");
     else if (isHollow())

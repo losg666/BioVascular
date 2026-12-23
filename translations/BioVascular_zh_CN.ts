@@ -263,6 +263,21 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>Incomplete vessel tags</source><translation>VTU 须同时包含整数 RegionId 和四分量 FaceTags，每个四面体一行。</translation></message>
+    <message><source>Invalid vessel region</source><translation>区域标记须为 1（流体）或 2（管壁）。</translation></message>
+    <message><source>Invalid vessel interface or interior face</source><translation>内面或流固界面不匹配，请检查两侧标记和邻接单元。</translation></message>
+    <message><source>Invalid vessel boundary</source><translation>外表面标记与所在区域不符。</translation></message>
+    <message><source>Missing vessel boundary</source><translation>缺少入口、出口、壁面、固定端或流固界面。</translation></message>
+    <message><source>Vessel port has no free velocity node</source><translation>端口缺少自由速度节点，请加密端口网格。</translation></message>
+    <message><source>Missing vessel region</source><translation>缺少所需的血管区域。</translation></message>
+    <message><source>Invalid outlet pressure</source><translation>请输入有效的出口压力。</translation></message>
+    <message><source>Wrong waveform CSV header</source><translation>CSV 表头应为 time_s,pressure_mmHg 或 time_s,flow_ml_min，请核对入口类型。</translation></message>
+    <message><source>Cannot open waveform CSV</source><translation>无法打开波形 CSV 文件。</translation></message>
+    <message><source>Invalid waveform samples</source><translation>请检查波形数据，时间须严格递增，每行两列数值。</translation></message>
+    <message><source>Invalid pulse boundary</source><translation>请检查脉动边界与出口数量。</translation></message>
+    <message><source>Expected a closed waveform starting at zero seconds</source><translation>波形须从 0 秒开始，首尾值相同，至少两个采样点。</translation></message>
+    <message><source>Invalid Windkessel parameters</source><translation>RCR 需满足 R1 ≥ 0、R2 &gt; 0、C &gt; 0。</translation></message>
+    <message><source>Inlet flow constraint failed</source><translation>求解入口流量约束失败。</translation></message>
     <message>
         <location filename="../app/Translation.cpp" line="+47"/>
         <source>Solve cancelled</source>
@@ -634,6 +649,43 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Outlet ID / pressure (mmHg), R1 and R2 (mmHg s/mL), C (mL/mmHg)</source><translation>行号为出口标签。压力单位 mmHg，启用 RCR 时为参考压力。R1、R2 单位 mmHg·s/mL，C 单位 mL/mmHg。</translation></message>
+    <message><source>Set pressure in mmHg for each outlet ID. Geometry in mm.</source><translation>按出口标签填写压力（mmHg），几何单位为 mm。</translation></message>
+    <message><source>Rigid Stokes</source><translation>刚壁稳态流（Stokes）</translation></message>
+    <message><source>Rigid Navier-Stokes</source><translation>刚壁稳态流（Navier-Stokes）</translation></message>
+    <message><source>Flow speed (cut)</source><translation>流速（网格剖切）</translation></message>
+    <message><source>Outlet %1</source><translation>出口 %1</translation></message>
+    <message><source>Inlet flow (mL/min) %1</source><translation>入口流量 (mL/min) %1</translation></message>
+    <message><source>
+Outlet %1 (mL/min) %2</source><translation>
+出口 %1 流量 (mL/min) %2</translation></message>
+    <message><source>
+Flow %1%   Pressure %2%</source><translation>
+流量误差 %1%　压差误差 %2%</translation></message>
+    <message><source>Sine pressure</source><translation>正弦压力</translation></message>
+    <message><source>CSV pressure (mmHg)</source><translation>CSV 压力 (mmHg)</translation></message>
+    <message><source>CSV flow (mL/min)</source><translation>CSV 流量 (mL/min)</translation></message>
+    <message><source>Open CSV</source><translation>打开 CSV</translation></message>
+    <message><source>RCR outlet 1 (single / left)</source><translation>出口 1 RCR（单出口或左支）</translation></message>
+    <message><source>RCR outlet 2 (right)</source><translation>出口 2 RCR（右支）</translation></message>
+    <message><source>Export failed</source><translation>导出失败</translation></message>
+    <message><source>Inlet</source><translation>入口</translation></message>
+    <message><source>Outlet 1</source><translation>出口 1</translation></message>
+    <message><source>Outlet 2</source><translation>出口 2</translation></message>
+    <message><source>Export sections and wall indices (CSV)</source><translation>导出截面与壁面指标 (CSV)</translation></message>
+    <message><source>Left reference pressure</source><translation>左支参考压力</translation></message>
+    <message><source>Reference pressure</source><translation>参考压力</translation></message>
+    <message><source>Right reference pressure</source><translation>右支参考压力</translation></message>
+    <message><source>Rigid wall, initially at rest. With RCR, outlet pressure is the distal reference.</source><translation>刚壁，初始静止。启用 RCR 时，出口压力为远端参考压力。</translation></message>
+    <message><source>One cycle only, periodicity unknown</source><translation>仅一个周期，无法判断周期收敛</translation></message>
+    <message><source>Port cycles converged</source><translation>端口周期已收敛</translation></message>
+    <message><source>Port cycles not converged</source><translation>端口周期未收敛</translation></message>
+    <message><source>
+Last cycle indices: TAWSS, OSI, RRT</source><translation>
+末周期指标 TAWSS、OSI、RRT</translation></message>
+    <message><source>
+%1: %2 mm², %3 mmHg</source><translation>
+%1　%2 mm²，%3 mmHg</translation></message>
     <message>
         <location filename="../app/SolidPages.cpp" line="-363"/>
         <source>Straight</source>

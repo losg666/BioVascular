@@ -1,14 +1,16 @@
 #pragma once
 #include "MeshData.h"
 #include <atomic>
+#include <optional>
 
 namespace bio
 {
 struct OutletPressures
 {
-    OutletPressures(double common) : left(common), right(common) {}
-    OutletPressures(double leftPa, double rightPa) : left(leftPa), right(rightPa) {}
-    double left, right;
+    OutletPressures(double common) : values{common} {}
+    OutletPressures(double left, double right) : values{left, right} {}
+    explicit OutletPressures(std::vector<double> pressures) : values(std::move(pressures)) {}
+    std::vector<double> values; // ascending outlet tag order, one value broadcasts
 };
 
 struct MagneticField
@@ -24,6 +26,11 @@ struct SolveProgress
     std::atomic<double> wallResidual{0}, velocityResidual{0}, forceResidual{0};
 };
 
+struct Windkessel
+{
+    double proximal, distal, compliance; // Pa s/m^3, Pa s/m^3, m^3/Pa
+};
+
 struct PulseSettings
 {
     double heartRate = 75; // beats/min
@@ -31,11 +38,29 @@ struct PulseSettings
     double maxStep = 0.05; // seconds
     int cycles = 1;
     int saveEvery = 1;
+    std::vector<std::pair<double, double>> waveform; // seconds, Pa or m^3/s
+    bool prescribeFlow = false;
+    std::vector<std::optional<Windkessel>> rcr = std::vector<std::optional<Windkessel>>(2);
+};
+
+struct Section
+{
+    int tag = 0;
+    double area = 0, pressure = 0, flow = 0;
+};
+
+struct CycleAnalysis
+{
+    std::vector<double> tawss, osi, rrt;
+    std::optional<double> relativeFlowError, relativePressureError;
 };
 
 struct FlowResult
 {
     double time = 0;
+    std::vector<Section> sections; // inlet followed by outlets in ascending tag order
+    std::vector<double> boundaryPressure;
+    CycleAnalysis cycle; // final frame only
     MeshData lumen;
     std::vector<Eigen::Vector3d> velocity;
     std::vector<double> pressure;

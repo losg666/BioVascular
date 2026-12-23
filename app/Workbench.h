@@ -58,5 +58,5 @@ public:
     virtual std::unique_ptr<Workbench> create(const WorkbenchContext& context) = 0;
 };
 
-#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.2"
+#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.3"
 Q_DECLARE_INTERFACE(WorkbenchPlugin, WorkbenchPlugin_iid)

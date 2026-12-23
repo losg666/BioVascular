@@ -147,6 +147,63 @@ TEST(Flow, Womersley)
     EXPECT_LT(lastError, 0.08);
 }
 
+TEST(Flow, WaveformCycleAndSampling)
+{
+    const auto wall = bio::makeHollowTube(1, 0.2);
+    bio::PulseSettings pulse{60, 0, 0.25, 2, 1};
+    pulse.waveform = {{0, 1}, {0.5, 3}, {1, 1}};
+    const auto full = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    ASSERT_EQ(full.size(), 8);
+    EXPECT_EQ(full[0].boundaryPressure[0], 2);
+    EXPECT_EQ(full[1].boundaryPressure[0], 3);
+    EXPECT_NEAR(full[0].sections[0].area, std::numbers::pi, 0.1);
+    EXPECT_GT(full[1].sections[0].pressure, full[1].sections[1].pressure);
+    pulse.saveEvery = 7;
+    const auto sparse = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    ASSERT_EQ(sparse.size(), 2);
+    const auto& cycle = sparse.back().cycle;
+    ASSERT_TRUE(cycle.relativeFlowError);
+    EXPECT_DOUBLE_EQ(*cycle.relativePressureError, 0);
+    EXPECT_EQ(cycle.tawss, full.back().cycle.tawss);
+    const auto node = full.back().wettedFaces.front()[0];
+    double mean = 0;
+    for (int i = 4; i < 8; ++i)
+        mean += full[i].shearMagnitude[node]/4;
+    EXPECT_NEAR(cycle.tawss[node], mean, 1e-12);
+    EXPECT_GE(cycle.osi[node], 0);
+    EXPECT_LE(cycle.osi[node], 0.5);
+    EXPECT_NEAR(cycle.rrt[node]*(1-2*cycle.osi[node])*mean, 1, 1e-10);
+    pulse.waveform[1].first = 1;
+    EXPECT_THROW(bio::solvePulsatile(wall, 0, 1, 1, 1, pulse), std::invalid_argument);
+}
+
+TEST(Flow, FlowDrivenWindkessel)
+{
+    const auto wall = bio::makeHollowBranch(1, 0.7, 0.2, 75);
+    bio::PulseSettings pulse{60, 0, 0.25, 1, 1};
+    pulse.prescribeFlow = true;
+    pulse.waveform = {{0, 0.01}, {0.5, 0.03}, {1, 0.01}};
+    pulse.rcr[0] = bio::Windkessel{1, 2, 0.125};
+    pulse.rcr[1] = bio::Windkessel{20, 2, 0.125};
+    const auto frames = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    ASSERT_EQ(frames.size(), 4);
+    double left = 0, right = 0;
+    const double target[] = {0.02, 0.03, 0.02, 0.01};
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto& f = frames[i];
+        EXPECT_NEAR(f.inletFlow, target[i], 1e-8);
+        EXPECT_NEAR(f.leftFlow + f.rightFlow, target[i], 1e-7);
+        left = left/2 + f.leftFlow;
+        right = right/2 + f.rightFlow;
+        EXPECT_NEAR(f.boundaryPressure[1], 1+left+f.leftFlow, 1e-9);
+        EXPECT_NEAR(f.boundaryPressure[2], 1+right+20*f.rightFlow, 1e-9);
+        EXPECT_GT(f.leftFlow, f.rightFlow);
+    }
+    pulse.rcr[0]->compliance = 0;
+    EXPECT_THROW(bio::solvePulsatile(wall, 0, 1, 1, 1, pulse), std::invalid_argument);
+}
+
 TEST(Flow, PulseSampling)
 {
     const auto tube = bio::makeHollowTube(1, 0.2);
@@ -166,6 +223,9 @@ TEST(Flow, PulseSampling)
     ASSERT_EQ(still.size(), 1);
     EXPECT_DOUBLE_EQ(still.front().inletFlow, 0);
     EXPECT_DOUBLE_EQ(still.front().pressure.front(), 2);
+    const auto node = still.front().wettedFaces.front()[0];
+    EXPECT_TRUE(std::isnan(still.front().cycle.osi[node]));
+    EXPECT_TRUE(std::isnan(still.front().cycle.rrt[node]));
     pulse.saveEvery = 0;
     EXPECT_THROW(bio::solvePulsatile(tube, 2, 1, 1, 1, pulse), std::invalid_argument);
 }

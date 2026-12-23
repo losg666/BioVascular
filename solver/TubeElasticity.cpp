@@ -1,5 +1,7 @@
 #include "TubeElasticity.h"
 #include "MeshValidation.h"
+#include "VesselMesh.h"
+#include <map>
 #include <mfem.hpp>
 #include <Eigen/LU>
 #include <algorithm>
@@ -51,10 +53,42 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
     }
     // Generate exterior faces and orient the copy without changing source IDs.
     mesh.FinalizeTetMesh(1, 0, true);
+    // MFEM may reorder tetrahedron vertices. Match by the three original
+    // node indices, and compress sparse external outlet IDs to attributes.
+    std::map<Face, int> attributes;
+    const auto outlets = outletTags(source);
+    for (std::size_t i = 0; i < source.vessel.size(); ++i)
+    {
+        const auto& cell = source.vessel[i];
+        for (int j = 0; j < 4; ++j)
+        {
+            const int tag = cell.faces[j];
+            if (!tag)
+                continue;
+            int attr = Wall;
+            if (tag >= 10)
+            {
+                const int k = int(std::lower_bound(outlets.begin(), outlets.end(), tag)-outlets.begin());
+                attr = k == 0 ? Outlet : RightOutlet+k-1;
+            }
+            else if (tag == 1 || tag == 2)
+                attr = Inlet;
+            else if (tag == 4 && cell.region == 2)
+                attr = InnerWall;
+            attributes.emplace(oppositeFace(source.cells.at(i), j), attr);
+        }
+    }
     mfem::Array<int> face;
     for (int i = 0; i < mesh.GetNBE(); ++i)
     {
         mesh.GetBdrElementVertices(i, face);
+        if (!source.vessel.empty())
+        {
+            Face key{std::size_t(face[0]), std::size_t(face[1]), std::size_t(face[2])};
+            std::sort(key.begin(), key.end());
+            mesh.SetBdrAttribute(i, attributes.at(key));
+            continue;
+        }
         if (!ports.empty())
         {
             // Wall vertices are stored as inner, middle, outer triples, including at the junction.
@@ -79,7 +113,7 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
         mesh.SetBdrAttribute(i, inlet ? Inlet : outlet ? Outlet : inner ? InnerWall : Wall);
     }
     mesh.SetAttributes();
-    if (mesh.bdr_attributes.Size() != 3 + (innerRadius > 0) + !ports.empty())
+    if (source.vessel.empty() && mesh.bdr_attributes.Size() != 3 + (innerRadius > 0) + !ports.empty())
         throw std::invalid_argument("Tube boundary groups do not match the requested geometry");
     return mesh;
 }
@@ -94,6 +128,34 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
     if (!std::isfinite(young) || young <= 0 || !(poisson > -1 && poisson < 0.5) || !std::isfinite(traction))
         throw std::invalid_argument("Invalid material or traction");
 
+    if (!source.vessel.empty() && reference)
+    {
+        if (source.vessel != reference->vessel || source.cells != reference->cells ||
+            source.nodeIds != reference->nodeIds)
+            throw std::invalid_argument("Tube topology changed since creation");
+        if (const auto error = validateVessel(source); !error.empty())
+            throw std::invalid_argument(error);
+        const auto part = extractDomain(source, 2);
+        std::vector<double> pressures;
+        Positions stresses;
+        for (auto node : part.nodes)
+        {
+            if (nodalPressure)
+                pressures.push_back(nodalPressure->at(node));
+            if (shear)
+                stresses.push_back(shear->at(node));
+        }
+        const auto solid = solveTube(part.mesh, young, poisson, traction, clamp, innerRadius, nullptr,
+                                     nodalPressure ? &pressures : nullptr, shear ? &stresses : nullptr);
+        ElasticResult combined;
+        combined.displacement.assign(source.points.size(), Eigen::Vector3d::Zero());
+        combined.vonMises.resize(source.cells.size());
+        for (std::size_t i = 0; i < part.nodes.size(); ++i)
+            combined.displacement[part.nodes[i]] = solid.displacement[i];
+        for (std::size_t i = 0; i < part.cells.size(); ++i)
+            combined.vonMises[part.cells[i]] = solid.vonMises[i];
+        return combined;
+    }
     auto mesh = makeTubeMesh(source, innerRadius, reference);
     mfem::H1_FECollection basis(1, 3);
     mfem::FiniteElementSpace space(&mesh, &basis, 3);
@@ -117,7 +179,9 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
     mfem::LinearForm rhs(&space);
     if (innerRadius > 0)
     {
-        fixed[Inlet - 1] = fixed[Outlet - 1] = 1;
+        fixed[Inlet - 1] = 1;
+        if (source.vessel.empty())
+            fixed[Outlet - 1] = 1;
         if (!source.branchPorts.empty())
             fixed[RightOutlet - 1] = 1;
         loaded[InnerWall - 1] = 1;
@@ -208,6 +272,6 @@ ElasticResult solvePressure(const MeshData& source, double innerRadius, double y
 {
     if (!(innerRadius > 0) || pressure < 0)
         throw std::invalid_argument("Expected a positive bore radius and nonnegative pressure");
-    return solveTube(source, young, poisson, pressure, Inlet, innerRadius, reference);
+    return solveTube(source, young, poisson, pressure, Inlet, innerRadius, reference ? reference : &source);
 }
 }

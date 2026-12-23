@@ -1,11 +1,14 @@
 #include "MainWindow.h"
 #include <QElapsedTimer>
 #include <QSlider>
+#include <QGroupBox>
+#include <QSpinBox>
 #ifdef BIOVASCULAR_BUILD_MFEM
 #include "MagneticScan.h"
 #include <QLineEdit>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileDialog>
 #endif
 #include "Translation.h"
 #include <QAction>
@@ -71,7 +74,7 @@ TEST(Desktop, NarrowAndRestore)
     window.loadSample();
     QApplication::processEvents();
     auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
-    auto* table = window.findChild<QTableWidget*>();
+    auto* table = window.findChild<QTableWidget*>("qualityCells");
     auto* filter = window.findChild<QDoubleSpinBox*>("qualityThreshold");
     auto* summary = window.findChild<QLabel*>("qualitySummary");
     auto* apply = window.findChild<QPushButton*>("applyReduction");
@@ -440,6 +443,52 @@ TEST(Desktop, MagneticWorkflow)
         EXPECT_TRUE(window.grab().save(capture + ".feedback.png"));
 }
 
+TEST(Desktop, ImportedDomains)
+{
+    MainWindow window;
+    window.show();
+    const auto paths = QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/../docs/pressure/";
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    auto* mode = window.findChild<QComboBox*>("solveMode");
+    auto* ports = window.findChild<QTableWidget*>("vesselPorts");
+    auto* field = window.findChild<QComboBox*>("solidField");
+    auto* run = window.findChild<QPushButton*>("runSolid");
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CAPTURE");
+    ASSERT_TRUE(ports && mode && field && run);
+    for (const QString file : {"fluid10.vtu", "coupled10.vtu", "triple10.vtu"})
+    {
+        window.loadFile(paths + file);
+        ASSERT_TRUE(tabs->isTabEnabled(2));
+        ASSERT_EQ(ports->rowCount(), 3);
+        EXPECT_EQ(ports->verticalHeaderItem(2)->text(), "700");
+        for (int model : {1, 2, 4})
+        {
+            tabs->setCurrentIndex(2);
+            mode->setCurrentIndex(model);
+            ASSERT_TRUE(ports->isVisible());
+            ports->item(2, 0)->setText("89.991");
+            ports->item(2, 1)->setCheckState(Qt::Checked);
+            QApplication::processEvents();
+            if (!capture.isEmpty() && model == 4)
+                EXPECT_TRUE(window.grab().save(capture + ".ports.png"));
+            run->click();
+            ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+            for (int i = 0; i < field->count(); ++i)
+                field->setCurrentIndex(i);
+            EXPECT_TRUE(window.findChild<QLabel*>("solidSummary")->text().contains("700"));
+            if (!capture.isEmpty() && model == 4)
+            {
+                field->setCurrentIndex(3);
+                QApplication::processEvents();
+                EXPECT_TRUE(window.grab().save(capture + ".import.png"));
+            }
+        }
+    }
+    window.loadSample();
+    tabs->setCurrentIndex(2);
+    EXPECT_FALSE(ports->isVisible());
+}
+
 TEST(Desktop, PulsatileFlow)
 {
     MainWindow window;
@@ -452,7 +501,7 @@ TEST(Desktop, PulsatileFlow)
     auto* mode = window.findChild<QComboBox*>("solveMode");
     mode->setCurrentIndex(4);
     auto* field = window.findChild<QComboBox*>("solidField");
-    ASSERT_EQ(field->count(), 3);
+    ASSERT_EQ(field->count(), 6);
     window.findChild<QPushButton*>("runSolid")->click();
     ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
     auto* slider = window.findChild<QSlider*>("pulseTime");
@@ -475,9 +524,51 @@ TEST(Desktop, PulsatileFlow)
     while (slider->value() == 5 && elapsed.elapsed() < 2000)
         QApplication::processEvents();
     EXPECT_NE(slider->value(), 5);
+    for (int i = 3; i <= 5; ++i)
+        field->setCurrentIndex(i);
     window.findChild<QDoubleSpinBox*>("pulseAmplitude")->setValue(0);
     EXPECT_FALSE(play->isChecked());
     EXPECT_FALSE(tabs->isTabEnabled(3));
+    QTemporaryDir dir;
+    QFile wave(dir.filePath("flow.csv"));
+    ASSERT_TRUE(wave.open(QIODevice::WriteOnly));
+    wave.write("time_s,flow_ml_min\n0,0.4\n0.1,0.6\n0.2,0.4\n");
+    wave.close();
+    window.findChild<QComboBox*>("inletType")->setCurrentIndex(2);
+    window.findChild<QLineEdit*>("wavePath")->setText(wave.fileName());
+    window.findChild<QGroupBox*>("rcr0")->setChecked(true);
+    window.findChild<QSpinBox*>("pulseCycles")->setValue(2);
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".inlet.png"));
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+    EXPECT_EQ(slider->maximum(), 7);
+    EXPECT_TRUE(summary->text().contains("0.5"));
+    EXPECT_TRUE(summary->text().contains(QStringLiteral("端口周期未收敛")));
+    field->setCurrentIndex(3);
+    QApplication::processEvents();
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture + ".tawss.png"));
+    const QString path = dir.filePath("pulse.csv");
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTimer::singleShot(100, [&path] {
+        auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        ASSERT_TRUE(dialog);
+        dialog->selectFile(path);
+        static_cast<QDialog*>(dialog)->accept();
+    });
+    window.findChild<QPushButton*>("exportPulse")->click();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
+    QFile exported(path);
+    ASSERT_TRUE(exported.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto rows = exported.readAll().trimmed().split('\n');
+    ASSERT_GT(rows.size(), 17);
+    EXPECT_EQ(rows.at(1).split(',').size(), 15);
+    EXPECT_TRUE(rows.at(17).startsWith("wall,"));
+    const auto wall = rows.at(17).split(',');
+    ASSERT_EQ(wall.size(), 15);
+    EXPECT_LT(wall[13].toDouble(), 0.01);
+    EXPECT_GT(wall[14].toDouble(), 0.01);
     mode->setCurrentIndex(2);
     EXPECT_EQ(field->count(), 5);
 }
