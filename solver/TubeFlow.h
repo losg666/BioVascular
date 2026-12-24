@@ -41,6 +41,7 @@ struct PulseSettings
     std::vector<std::pair<double, double>> waveform; // seconds, Pa or m^3/s
     bool prescribeFlow = false;
     std::vector<std::optional<Windkessel>> rcr = std::vector<std::optional<Windkessel>>(2);
+    int stepLimit = 0; // Benchmark prefix, preserving the original period and dt
 };
 
 struct Section
@@ -73,6 +74,7 @@ struct FlowResult
     double velocityResidual = 0;
     double forceResidual = 0;
     int iterations = 0;
+    double setupSeconds = 0;
     int picardIterations = 0;
     double inletFlow = 0;
     double outletFlow = 0;

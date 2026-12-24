@@ -649,6 +649,14 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message>
+        <source>Import SimVascular</source>
+        <translation>导入 SimVascular</translation>
+    </message>
+    <message>
+        <source>Case flow (case.json)</source>
+        <translation>算例入口流量 (case.json)</translation>
+    </message>
     <message><source>Outlet ID / pressure (mmHg), R1 and R2 (mmHg s/mL), C (mL/mmHg)</source><translation>行号为出口标签。压力单位 mmHg，启用 RCR 时为参考压力。R1、R2 单位 mmHg·s/mL，C 单位 mL/mmHg。</translation></message>
     <message><source>Set pressure in mmHg for each outlet ID. Geometry in mm.</source><translation>按出口标签填写压力（mmHg），几何单位为 mm。</translation></message>
     <message><source>Rigid Stokes</source><translation>刚壁稳态流（Stokes）</translation></message>

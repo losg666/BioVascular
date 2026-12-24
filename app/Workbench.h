@@ -15,6 +15,13 @@ class QPushButton;
 
 enum class MeshOrigin { Other, Tube, Branch };
 
+class SimulationControl
+{
+public:
+    virtual ~SimulationControl() = default;
+    virtual void loadCase(const QString& path) = 0;
+};
+
 class WorkbenchHost
 {
 public:
@@ -38,6 +45,7 @@ struct WorkbenchContext
     const QString& areaFormat;
     QComboBox* modelType;
     QPushButton* createModel;
+    SimulationControl*& simulation;
 };
 
 // Qt shares a plugin instance across windows. Each window owns its own workbench.
@@ -58,5 +66,5 @@ public:
     virtual std::unique_ptr<Workbench> create(const WorkbenchContext& context) = 0;
 };
 
-#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.3"
+#define WorkbenchPlugin_iid "org.biovascular.WorkbenchPlugin/2.5"
 Q_DECLARE_INTERFACE(WorkbenchPlugin, WorkbenchPlugin_iid)

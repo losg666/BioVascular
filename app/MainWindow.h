@@ -66,6 +66,7 @@ private:
     QAction* inspect;
     QTabWidget* tabs;
     QString areaFormat;
+    SimulationControl* simulation = nullptr;
     PluginManager plugins;
     QAction* save;
     class QDockWidget* dock;

@@ -5,9 +5,11 @@
 #include "TubeSample.h"
 #include "BranchSample.h"
 #include <mfem.hpp>
+#include "PressureCycle.h"
 #include <Eigen/Geometry>
 #include <Eigen/LU>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -194,8 +196,55 @@ static void recoverFlow(FlowResult& result, const MeshData& wall, const std::vec
 // Apply the implicit traction without forming dense boundary blocks.
 struct PortLoad
 {
-    mfem::Vector load;
+    std::vector<std::pair<int,double>> entries;
+    void add(mfem::Vector& y, double coefficient) const
+    {
+        for (const auto& [i,value] : entries)
+            y[i] += coefficient*value;
+    }
+    double flux(const mfem::Vector& x) const
+    {
+        double sum = 0;
+        for (const auto& [i,value] : entries)
+            sum += value*x[i];
+        return sum;
+    }
     double history = 0, decay = 0, gain = 0, impedance = 0;
+};
+
+// Each RCR adds one rank-one term. Apply the Sherman-Morrison correction
+// to the velocity smoother, retaining the local response around each cap.
+class PortSmoother final : public mfem::Solver
+{
+    mfem::Solver& base;
+    const std::vector<PortLoad>& ports;
+    std::vector<PortLoad> response;
+public:
+    PortSmoother(mfem::Solver& base, const std::vector<PortLoad>& ports, double scale)
+        : Solver(base.Height()), base(base), ports(ports), response(ports.size())
+    {
+        mfem::Vector load(height), u(height);
+        for (size_t j = 0; j < ports.size(); ++j)
+        {
+            if (!ports[j].impedance)
+                continue;
+            load = 0.0;
+            ports[j].add(load,1);
+            base.Mult(load,u);
+            const double denominator = 1/(scale*ports[j].impedance)+ports[j].flux(u);
+            const double cutoff = 1e-12*u.Normlinf();
+            for (int i = 0; i < height; ++i)
+                if (std::abs(u[i]) > cutoff)
+                    response[j].entries.emplace_back(i,u[i]/denominator);
+        }
+    }
+    void SetOperator(const mfem::Operator&) override { throw std::logic_error("Fixed outlet smoother"); }
+    void Mult(const mfem::Vector& x, mfem::Vector& y) const override
+    {
+        base.Mult(x,y);
+        for (size_t j = 0; j < ports.size(); ++j)
+            response[j].add(y,-ports[j].flux(y));
+    }
 };
 
 class OutletOperator final : public mfem::Operator
@@ -209,7 +258,7 @@ public:
         base.Mult(x, y);
         for (const auto& port : ports)
             if (port.impedance > 0)
-                y.Add(scale * port.impedance * (port.load * x), port.load);
+                port.add(y,scale * port.impedance * port.flux(x));
     }
 private:
     const mfem::Operator& base;
@@ -314,6 +363,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     }
     std::vector<FlowResult> frames;
     FlowResult result;
+    const auto setupStart = std::chrono::steady_clock::now();
     result.sections.push_back({tagged ? 1 : 0});
     for (int tag : tags)
         result.sections.push_back({tag});
@@ -348,6 +398,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     for (auto& point : scaled.points)
         point /= length;
     auto mesh = makeTubeMesh(scaled);
+    scaled = {};
     mfem::H1_FECollection linear(1, 3);
     mfem::FiniteElementSpace v(&mesh, &linear, 3), p(&mesh, &linear);
     const int groups = mesh.bdr_attributes.Max();
@@ -391,16 +442,19 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             port.gain = 1 / (c/dt + 1/r2);
             port.decay = port.gain * (c/dt);
             port.impedance = r1 + port.gain;
-            port.load = load;
+            for (int i = 0; i < load.Size(); ++i)
+                if (load[i] != 0)
+                    port.entries.emplace_back(i,load[i]);
         }
     }
     BubbleWeight weight;
     const double transient = pulse ? density * length * length / (viscosity * dt) : 0;
     mfem::ConstantCoefficient timeWeight(transient);
-    mfem::BilinearForm diffusion(&v), stabilization(&p), mass(&p);
-    diffusion.AddDomainIntegrator(new mfem::VectorDiffusionIntegrator);
+    // The three velocity components share the same scalar Helmholtz matrix.
+    mfem::BilinearForm diffusion(&p), stabilization(&p), mass(&p);
+    diffusion.AddDomainIntegrator(new mfem::DiffusionIntegrator);
     if (pulse)
-        diffusion.AddDomainIntegrator(new mfem::VectorMassIntegrator(timeWeight));
+        diffusion.AddDomainIntegrator(new mfem::MassIntegrator(timeWeight));
     stabilization.AddDomainIntegrator(new mfem::DiffusionIntegrator(weight));
     mass.AddDomainIntegrator(new mfem::MassIntegrator);
     for (auto* form : {&diffusion, &stabilization, &mass})
@@ -412,21 +466,44 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     divergence.AddDomainIntegrator(new mfem::VectorDivergenceIntegrator);
     divergence.Assemble();
     divergence.Finalize();
+    const int nv = mesh.GetNV();
+    mfem::Array<int> components({0, nv, 2*nv, 3*nv}), wallDofs;
+    p.GetEssentialTrueDofs(fixed, wallDofs);
+    for (int i : wallDofs)
+        diffusion.SpMat().EliminateRowCol(i);
     for (int i : essential)
-        diffusion.SpMat().EliminateRowCol(i, 0.0, force);
+        force[i] = 0;
     divergence.SpMat().EliminateCols(marker);
 
     mfem::Array<int> offsets({0, v.GetVSize(), v.GetVSize()+p.GetVSize()});
     mfem::TransposeOperator gradient(&divergence.SpMat());
     mfem::BlockOperator system(offsets);
-    system.SetBlock(0, 0, &diffusion.SpMat());
+    mfem::BlockOperator helmholtz(components);
+    mfem::GSSmoother scalarInverse(diffusion.SpMat()), pressureInverse(mass.SpMat());
+    mfem::BlockDiagonalPreconditioner velocityInverse(components);
+    for (int d = 0; d < 3; ++d)
+    {
+        helmholtz.SetDiagonalBlock(d,&diffusion.SpMat());
+        velocityInverse.SetDiagonalBlock(d,&scalarInverse);
+    }
+    system.SetBlock(0, 0, &helmholtz);
     system.SetBlock(0, 1, &gradient, -1);
     system.SetBlock(1, 0, &divergence.SpMat(), -1);
     system.SetBlock(1, 1, &stabilization.SpMat(), -1);
-    mfem::GSSmoother velocityInverse(diffusion.SpMat()), pressureInverse(mass.SpMat());
     mfem::BlockDiagonalPreconditioner preconditioner(offsets);
     preconditioner.SetDiagonalBlock(0, &velocityInverse);
+    std::unique_ptr<TransientPressure> transientPressure;
+    if (pulse && p.GetVSize() > 10000)
+        transientPressure = std::make_unique<TransientPressure>(mass.SpMat(),p,fixed,transient);
     preconditioner.SetDiagonalBlock(1, &pressureInverse);
+    mfem::BlockLowerTriangularPreconditioner triangular(offsets);
+    mfem::ScaledOperator negativeDivergence(&divergence.SpMat(),-1);
+    mfem::ScaledOperator negativeSchur(transientPressure ? static_cast<mfem::Operator*>(transientPressure.get()) : &pressureInverse,-1);
+    PortSmoother portInverse(velocityInverse,ports,conductance);
+    triangular.SetDiagonalBlock(0,&portInverse);
+    triangular.SetBlock(1,0,&negativeDivergence);
+    triangular.SetDiagonalBlock(1,&negativeSchur);
+    result.setupSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-setupStart).count();
     mfem::BlockVector rhs(offsets), solution(offsets);
     rhs = 0.0;
     solution = 0.0;
@@ -472,7 +549,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             load += prescribed;
             for (const auto& port : ports)
                 if (port.impedance > 0)
-                    load.Add(port.decay * port.history / pressureScale, port.load);
+                    port.add(load,port.decay * port.history / pressureScale);
             // Backward Euler on P1 velocity. Reuse the scalar mass matrix for
             // each component of the previous time level, with no slip at walls.
             const int n = mesh.GetNV();
@@ -487,8 +564,6 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
         if (pulse || inertia != 0 || feedback)
         {
             const int n = mesh.GetNV();
-            mfem::Array<int> components({0, n, 2*n, 3*n}), wallDofs;
-            p.GetEssentialTrueDofs(fixed, wallDofs);
             mfem::GridFunction previous(&v);
             mfem::VectorGridFunctionCoefficient wind(&previous);
             mfem::Vector applied(feedback ? v.GetVSize() : 0), change(applied.Size());
@@ -521,26 +596,34 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                     rhs.GetBlock(0) += applied;
                 }
                 mfem::BilinearForm advection(&p);
-                advection.AddDomainIntegrator(new mfem::ConvectionIntegrator(wind, inertia));
-                advection.Assemble();
-                advection.Finalize(0);
-                for (int i : wallDofs)
-                    advection.SpMat().EliminateRowCol(i, mfem::Operator::DIAG_ZERO);
                 mfem::BlockOperator transport(components);
-                for (int d = 0; d < 3; ++d)
-                    transport.SetBlock(d, d, &advection.SpMat());
-                mfem::SumOperator momentum(&diffusion.SpMat(), 1, &transport, 1, false, false);
+                // The pulsatile initial condition is rest, hence no convection.
+                if (!pulse || t > 1)
+                {
+                    advection.AddDomainIntegrator(new mfem::ConvectionIntegrator(wind, inertia));
+                    advection.Assemble();
+                    advection.Finalize(0);
+                    for (int i : wallDofs)
+                        advection.SpMat().EliminateRowCol(i, mfem::Operator::DIAG_ZERO);
+                    for (int d = 0; d < 3; ++d)
+                        transport.SetBlock(d, d, &advection.SpMat());
+                }
+                mfem::SumOperator momentum(&helmholtz, 1, &transport, 1, false, false);
                 OutletOperator coupled(momentum, ports, conductance);
                 system.SetBlock(0, 0, &coupled);
                 mfem::GMRESSolver linearSolver;
                 linearSolver.SetOperator(system);
-                linearSolver.SetPreconditioner(preconditioner);
+                if (transientPressure)
+                    linearSolver.SetPreconditioner(triangular);
+                else
+                    linearSolver.SetPreconditioner(preconditioner);
                 linearSolver.iterative_mode = true;
                 linearSolver.SetKDim(60);
                 linearSolver.SetMaxIter(1200);
-                linearSolver.SetRelTol(1e-7);
+                linearSolver.SetRelTol(transientPressure ? 1e-10 : 1e-7);
                 linearSolver.SetAbsTol(1e-10);
                 linearSolver.Mult(rhs, solution);
+                result.iterations += linearSolver.GetNumIterations();
                 if (!linearSolver.GetConverged())
                     throw std::runtime_error("Navier-Stokes linear solve did not converge");
                 // Frozen convection makes flux linear in the inlet traction.
@@ -552,9 +635,11 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                     unit.GetBlock(0) = force;
                     linearSolver.iterative_mode = false;
                     linearSolver.Mult(unit, response);
+                    result.iterations += linearSolver.GetNumIterations();
                     const double slope = force * response.GetBlock(0);
                     if (!linearSolver.GetConverged() || !(slope > 0))
-                        throw std::runtime_error("Inlet flow constraint failed");
+                        throw std::runtime_error("Inlet flow constraint failed, relative residual " +
+                            std::to_string(linearSolver.GetFinalNorm()/linearSolver.GetInitialNorm()));
                     const double correction = (target/(pressureScale*conductance) -
                                                force * solution.GetBlock(0)) / slope;
                     solution.Add(correction, response);
@@ -590,6 +675,11 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                 const double flux = result.sections[j+1].flow;
                 result.boundaryPressure[j+1] = pressures[j] + port.decay*port.history + port.impedance*flux;
                 port.history = port.decay*port.history + port.gain*flux;
+            }
+            if (pulse->stepLimit == t && t < steps)
+            {
+                frames.push_back(std::move(result));
+                break;
             }
             if (!previousCycle.empty() && t > steps-2*cycleSteps)
             {

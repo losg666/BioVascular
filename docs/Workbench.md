@@ -4,11 +4,13 @@
 
 ## 插件装在哪里
 
-桌面构建默认生成 `Morph`，启用 `BIOVASCULAR_BUILD_MFEM` 后还会生成 `Multiphysics`。两者均可单独部署。工作台接口已升级到 `org.biovascular.WorkbenchPlugin/2.3`，旧插件需重新编译。Windows 下默认的 VS2026 Debug 目录如下。
+桌面构建生成 `Morph` 和独立的 [SimVascular 算例加载器](SimVascular.md)。启用 `BIOVASCULAR_BUILD_MFEM` 后还会生成 `Multiphysics`，提供算例导入界面和求解功能。工作台接口已升级到 `org.biovascular.WorkbenchPlugin/2.5`，旧工作台需重新编译。加载器使用独立的 `org.biovascular.CaseLoader/1.0` 接口。Windows 下默认的 VS2026 Debug 目录如下。
 
 ```text
 build/solid/Debug/
 ├── BioVascular.exe
+├── loaders/
+│   └── SimVascular.dll
 └── workbenches/
     ├── Morph.dll
     └── Multiphysics.dll

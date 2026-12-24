@@ -4,6 +4,8 @@
 #include "VesselMesh.h"
 #include <Eigen/Geometry>
 #include <QTableWidget>
+#include <QListWidget>
+#include <vtkRenderWindowInteractor.h>
 #include <QStandardItemModel>
 #include <QHeaderView>
 #include "BranchSample.h"
@@ -131,6 +133,19 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     scroll->setWidget(calculation);
     calculationPage = tabs->addTab(scroll, tr("Calculation"));
     auto* panel = new QVBoxLayout(calculation);
+    auto* importCase = new QAction(tr("Import SimVascular"), this);
+    importCase->setObjectName("importSimVascular");
+    tabs->widget(0)->addAction(importCase);
+    connect(importCase, &QAction::triggered, this, &SolidPages::openCase);
+    boundaryList = new QListWidget;
+    boundaryList->setObjectName("caseBoundaries");
+    boundaryList->setMaximumHeight(150);
+    boundaryList->hide();
+    panel->addWidget(boundaryList);
+    waveformPreview = new QLabel;
+    waveformPreview->hide();
+    panel->addWidget(waveformPreview);
+    connect(boundaryList, &QListWidget::currentRowChanged, this, &SolidPages::selectBoundary);
     panel->addWidget(new QLabel(tr("<b>Material and loading</b>")));
     mode = new QComboBox;
     mode->setObjectName("solveMode");
@@ -138,6 +153,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
                     tr("Magnetohydrodynamics and wall elasticity"), tr("Pulsatile flow (rigid wall)")});
     panel->addWidget(mode);
     portTable = new QTableWidget(0, 5);
+    defaultPortDisplay = portTable->itemDelegate();
     portTable->setObjectName("vesselPorts");
     portTable->setHorizontalHeaderLabels({"mmHg", "RCR", "R1", "R2", "C"});
     portTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -380,6 +396,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
         connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::clearElectric);
     panel->addStretch();
     connect(run, &QPushButton::clicked, this, &SolidPages::solve);
+    context.simulation = this;
     connect(play, &QPushButton::toggled, this, &SolidPages::animate);
     connect(&timer, &QTimer::timeout, this, &SolidPages::advance);
     connect(field, qOverload<int>(&QComboBox::currentIndexChanged), this, &SolidPages::showField);
@@ -395,6 +412,10 @@ SolidPages::SolidPages(const WorkbenchContext& context)
 
 SolidPages::~SolidPages()
 {
+    if (pickObserver)
+        renderer->GetRenderWindow()->GetInteractor()->RemoveObserver(pickObserver);
+    for (auto& boundary : boundaries)
+        renderer->RemoveActor(boundary);
     renderer->RemoveActor(actor);
     renderer->RemoveActor2D(legend);
 }
@@ -446,12 +467,33 @@ void SolidPages::createHollowModel()
 
 void SolidPages::meshReplaced(MeshOrigin origin)
 {
+    for (auto& boundary : boundaries)
+        renderer->RemoveActor(boundary);
+    boundaries.clear();
+    boundaryPoints = nullptr;
+    boundaryList->clear();
+    boundaryList->hide();
+    waveformPreview->hide();
+    if (!caseWave.empty())
+    {
+        caseWave.clear();
+        casePortIds.clear();
+        maxStep->setDecimals(4);
+        portTable->itemDelegate()->deleteLater();
+        portTable->setItemDelegate(defaultPortDisplay);
+        portTable->setFont(QFont());
+        portTable->horizontalHeader()->setFont(QFont());
+        portTable->verticalHeader()->setFont(QFont());
+        inletType->removeItem(3);
+        inletType->setCurrentIndex(0);
+        wavePath->clear();
+    }
     invalidate();
     tabs->setTabEnabled(calculationPage, false);
     if (!source.vessel.empty())
     {
-        boundaryReference = source;
         configure(bio::inletRadius(source));
+        boundaryReference = fluidOnly ? bio::MeshData{} : source;
     }
     else if (origin == MeshOrigin::Tube)
         configure(0);
@@ -459,8 +501,10 @@ void SolidPages::meshReplaced(MeshOrigin origin)
 
 bool SolidPages::activatePage(int page)
 {
+    for (auto& boundary : boundaries)
+        boundary->SetVisibility(page == calculationPage);
     displayResults(page == resultsPage);
-    return page == resultsPage;
+    return page == resultsPage || (page == calculationPage && !boundaries.empty());
 }
 
 void SolidPages::configurePorts()
@@ -500,7 +544,7 @@ void SolidPages::configure(double innerRadius)
     }
     initialRadius = innerRadius;
     configurePorts();
-    original = isHollow() ? source : bio::MeshData{};
+    original = isHollow() && !fluidOnly ? source : bio::MeshData{};
     geometry->setVisible(isHollow());
     geometry->setCurrentIndex(0);
     clamp->setVisible(!isHollow());
@@ -532,8 +576,8 @@ void SolidPages::updateMode()
     curve->setVisible(pulse);
     exportButton->setVisible(pulse);
     const bool csv = pulse && inletType->currentIndex() != 0;
-    wavePath->setEnabled(csv);
-    browseWave->setEnabled(csv);
+    wavePath->setEnabled(csv && inletType->currentIndex() != 3);
+    browseWave->setEnabled(csv && inletType->currentIndex() != 3);
     traction->setEnabled(!csv);
     amplitude->setEnabled(!csv);
     heartRate->setEnabled(!csv);
@@ -682,8 +726,11 @@ bio::OutletPressures SolidPages::outletPressures() const
     return bio::OutletPressures(std::move(values));
 }
 
-void SolidPages::toDisplayUnits(bio::FlowResult& fluid)
+void SolidPages::toDisplayUnits(bio::FlowResult& fluid) const
 {
+    // Result labels and exported section rows use the same IDs as case.json.
+    for (size_t i = 0; i < casePortIds.size(); ++i)
+        fluid.sections.at(i).tag = casePortIds[i];
     for (auto& point : fluid.lumen.points)
         point *= 1000;
     for (auto& v : fluid.velocity)

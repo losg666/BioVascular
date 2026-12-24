@@ -48,7 +48,7 @@ if(BIOVASCULAR_BUILD_MFEM)
         message(FATAL_ERROR "BioVascular requires double precision MFEM")
     endif()
     add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h
-        solver/TubeFlow.cpp solver/TubeFlow.h solver/TubeCoupling.cpp solver/TubeCoupling.h
+        solver/TubeFlow.cpp solver/TubeFlow.h solver/PressureCycle.h solver/TubeCoupling.cpp solver/TubeCoupling.h
         solver/TubeElectromagnetics.cpp solver/TubeElectromagnetics.h)
     target_include_directories(BioVascularSolid PUBLIC solver)
     target_link_libraries(BioVascularSolid PUBLIC BioVascularCore mfem)
@@ -84,6 +84,9 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
     target_include_directories(BioVascularIO PUBLIC io)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
+    add_library(SimVascular MODULE io/CaseLoader.h io/SimVascular.cpp)
+    target_link_libraries(SimVascular PRIVATE BioVascularIO Qt${VTK_QT_VERSION}::Core)
+    set_target_properties(SimVascular PROPERTIES AUTOMOC ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/loaders" PREFIX "")
     add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
         app/Workbench.h app/PluginManager.cpp app/PluginManager.h
         app/Translation.h app/Translation.cpp
@@ -92,6 +95,12 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_include_directories(BioVascularUI PUBLIC app)
     target_link_libraries(BioVascularUI PUBLIC BioVascularIO Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     add_executable(BioVascular app/main.cpp)
+    add_dependencies(BioVascular SimVascular)
+    if(BIOVASCULAR_BUILD_MFEM)
+        add_executable(CaseBenchmark tools/CaseBenchmark.cpp)
+        target_link_libraries(CaseBenchmark PRIVATE BioVascularSolid BioVascularIO Qt${VTK_QT_VERSION}::Core)
+        add_dependencies(CaseBenchmark SimVascular)
+    endif()
     # Qt 5 moc embeds the IID from Workbench.h in each plugin's metadata.
     set(CMAKE_AUTOMOC_DEPEND_FILTERS "Workbench.h" [=[#include[ \t]+"(Workbench.h)"]=])
     add_library(Morph MODULE app/Workbench.h app/MorphPlugin.cpp app/MorphPage.cpp app/MorphPage.h
@@ -103,7 +112,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_dependencies(BioVascular Morph)
     if(BIOVASCULAR_BUILD_MFEM)
         add_library(Multiphysics MODULE app/Workbench.h app/MultiphysicsPlugin.cpp
-            app/SolidPages.cpp app/SolidPages.h app/PulseBoundary.cpp app/Translation.cpp
+            app/SolidPages.cpp app/SolidPages.h app/PulseBoundary.cpp app/CasePage.cpp app/Translation.cpp
             app/MagneticScan.cpp app/MagneticScan.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
@@ -147,6 +156,12 @@ if(BUILD_TESTING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
     endif()
     if(BIOVASCULAR_BUILD_DESKTOP)
+        add_executable(CaseLoaderTests tests/TestCaseLoader.cpp)
+        target_link_libraries(CaseLoaderTests PRIVATE BioVascularIO Qt${VTK_QT_VERSION}::Core GTest::gtest)
+        add_dependencies(CaseLoaderTests SimVascular)
+        add_test(NAME CaseLoader COMMAND CaseLoaderTests)
+        set_tests_properties(CaseLoader PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
         add_executable(BioVascularIOTests tests/TestVtkMesh.cpp)
         target_link_libraries(BioVascularIOTests PRIVATE BioVascularIO GTest::gtest_main)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/io-tests")
@@ -169,7 +184,7 @@ if(BUILD_TESTING)
             set_tests_properties(Desktop PROPERTIES TIMEOUT 360 ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:VTK::CommonCore>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
             if(BIOVASCULAR_BUILD_MFEM)
-                add_dependencies(DesktopTests Multiphysics)
+                add_dependencies(DesktopTests Multiphysics SimVascular)
                 target_compile_definitions(DesktopTests PRIVATE BIOVASCULAR_BUILD_MFEM)
                 target_sources(DesktopTests PRIVATE app/MagneticScan.cpp)
                 set_property(TEST Desktop APPEND PROPERTY ENVIRONMENT_MODIFICATION

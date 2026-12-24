@@ -172,8 +172,9 @@ MainWindow::MainWindow()
         else if (type->currentIndex() == 1)
             loadBranch();
     });
-    plugins.load({*this, tabs, form, renderer, current.volume, statusBar(), commands, areaFormat, type, create});
+    plugins.load({*this, tabs, form, renderer, current.volume, statusBar(), commands, areaFormat, type, create, simulation});
     commands->clear();
+    commands->addActions(meshPages->actions());
     form->addWidget(create);
     form->addStretch();
     auto* edges = commands->addAction(tr("Mesh edges"));
@@ -309,13 +310,23 @@ void MainWindow::loadBranch()
 
 void MainWindow::openFile()
 {
-    const auto path = QFileDialog::getOpenFileName(this, tr("Open mesh"), {}, tr("Meshes (*.vtu *.vtp *.stl)"));
+    auto filter = tr("Meshes (*.vtu *.vtp *.stl)");
+    if (simulation)
+        filter += ";;SimVascular (case.json)";
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open mesh"), {}, filter);
     if (!path.isEmpty())
         loadFile(path);
 }
 
 void MainWindow::loadFile(const QString& path)
 {
+    if (simulation && QFileInfo(path).fileName().compare("case.json", Qt::CaseInsensitive) == 0)
+    {
+        simulation->loadCase(path);
+        if (!current.data)
+            loadSample();
+        return;
+    }
     bio::VtkMesh mesh;
     const auto error = bio::readMesh(path.toStdString(), mesh);
     if (!error.empty())

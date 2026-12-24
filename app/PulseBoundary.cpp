@@ -98,6 +98,12 @@ bio::PulseSettings SolidPages::pulseSettings() const
     }
     if (!inletType->currentIndex())
         return pulse;
+    if (inletType->currentIndex() == 3)
+    {
+        pulse.prescribeFlow = true;
+        pulse.waveform = caseWave;
+        return pulse;
+    }
     pulse.prescribeFlow = inletType->currentIndex() == 2;
     QFile input(wavePath->text());
     if (!input.open(QIODevice::ReadOnly | QIODevice::Text))

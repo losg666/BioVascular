@@ -200,6 +200,13 @@ TEST(Flow, FlowDrivenWindkessel)
         EXPECT_NEAR(f.boundaryPressure[2], 1+right+20*f.rightFlow, 1e-9);
         EXPECT_GT(f.leftFlow, f.rightFlow);
     }
+    pulse.stepLimit = 2;
+    pulse.saveEvery = 100;
+    const auto prefix = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    ASSERT_EQ(prefix.size(),1);
+    EXPECT_DOUBLE_EQ(prefix.back().time,frames[1].time);
+    EXPECT_NEAR(prefix.back().boundaryPressure[1],frames[1].boundaryPressure[1],1e-9);
+    EXPECT_TRUE(prefix.back().cycle.tawss.empty());
     pulse.rcr[0]->compliance = 0;
     EXPECT_THROW(bio::solvePulsatile(wall, 0, 1, 1, 1, pulse), std::invalid_argument);
 }

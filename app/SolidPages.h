@@ -8,6 +8,9 @@
 class QTabWidget;
 class vtkActor;
 #include <QTimer>
+class QListWidget;
+class QAbstractItemDelegate;
+class vtkPoints;
 #include <vtkNew.h>
 #include <vtkSmartPointer.h>
 
@@ -27,17 +30,29 @@ class vtkPointSet;
 class vtkRenderer;
 class vtkScalarBarActor;
 
-class SolidPages final : public QObject, public Workbench
+class SolidPages final : public QObject, public Workbench, public SimulationControl
 {
     Q_DECLARE_TR_FUNCTIONS(SolidPages)
 public:
     explicit SolidPages(const WorkbenchContext& context);
     ~SolidPages() override;
     void meshReplaced(MeshOrigin origin) override;
-    void meshEdited() override { invalidate(); }
+    void meshEdited() override;
     bool activatePage(int page) override;
 
 private:
+    void openCase();
+    void loadCase(const QString& path) override;
+    void selectBoundary(int row);
+    void pickBoundary();
+    QListWidget* boundaryList;
+    QAbstractItemDelegate* defaultPortDisplay;
+    QLabel* waveformPreview;
+    vtkSmartPointer<vtkPoints> boundaryPoints;
+    std::vector<vtkSmartPointer<vtkActor>> boundaries;
+    std::vector<std::pair<double,double>> caseWave;
+    std::vector<int> casePortIds;
+    unsigned long pickObserver = 0;
     void createHollowModel();
     void configure(double innerRadius);
     void invalidate();
@@ -53,7 +68,7 @@ private:
     void addElectricFields();
     void solve();
     static constexpr double pascalsPerMmHg = 133.322387415;
-    static void toDisplayUnits(bio::FlowResult& fluid);
+    void toDisplayUnits(bio::FlowResult& fluid) const;
     QTableWidget* portTable;
     bool fluidOnly = false;
     void configurePorts();

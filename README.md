@@ -1,5 +1,9 @@
 # BioVascular
 
+[SimVascular 算例插件 · 导入 case.json、边界分色、RCR 与百万网格求解实测](docs/SimVascular.md)
+
+[求解器调试与参数设置报告（HTML）](docs/SolverTuning.html) · [逐面实测数据（CSV）](docs/SolverBenchmarks.csv)
+
 [0.10 操作指南 · 外部网格、多出口、流固界面、电磁流固三场耦合与磁场扫描](docs/PressureGuide.md)
 
 **面向患者个体化血管模型的开源生物力学工作台**  

@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileDialog>
+#include <QListWidget>
 #endif
 #include "Translation.h"
 #include <QAction>
@@ -21,6 +22,9 @@
 #include <QTabBar>
 #include <QScrollArea>
 #include <vtkCamera.h>
+#include <vtkActor.h>
+#include <vtkActorCollection.h>
+#include <vtkProperty.h>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -571,6 +575,63 @@ TEST(Desktop, PulsatileFlow)
     EXPECT_GT(wall[14].toDouble(), 0.01);
     mode->setCurrentIndex(2);
     EXPECT_EQ(field->count(), 5);
+}
+
+TEST(Desktop, SimVascularCase)
+{
+    const auto path = qEnvironmentVariable("BIOVASCULAR_CASE_0159");
+    if (path.isEmpty())
+        GTEST_SKIP() << "Set BIOVASCULAR_CASE_0159 to the local 0159 case.json";
+    MainWindow window;
+    window.show();
+    window.loadSample();
+    auto* page = window.findChild<QTabWidget*>("workflow")->widget(0);
+    auto actions = page->actions();
+    auto action = std::find_if(actions.begin(),actions.end(),[](QAction* a) {
+        return a->objectName() == "importSimVascular";
+    });
+    ASSERT_NE(action,actions.end());
+    window.loadFile(path);
+    auto* list = window.findChild<QListWidget*>("caseBoundaries");
+    ASSERT_TRUE(list && list->isVisible());
+    ASSERT_EQ(list->count(),9);
+    auto* ports = window.findChild<QTableWidget*>("vesselPorts");
+    ASSERT_EQ(ports->rowCount(),4);
+    EXPECT_EQ(ports->item(0,1)->checkState(),Qt::Checked);
+    EXPECT_NEAR(ports->item(0,2)->text().toDouble()*133.322387415*10,2056.615935,1e-5);
+    EXPECT_EQ(window.findChild<QComboBox*>("inletType")->currentIndex(),3);
+    list->setCurrentRow(4);
+    EXPECT_TRUE(ports->item(0,0)->isSelected());
+    list->setCurrentRow(6);
+    QApplication::processEvents();
+    auto* view = window.findChild<QVTKOpenGLNativeWidget*>();
+    ASSERT_TRUE(view);
+    auto* render = view->renderWindow();
+    auto* renderer = render->GetRenderers()->GetFirstRenderer();
+    auto* actors = renderer->GetActors();
+    actors->InitTraversal();
+    vtkActor* inlet = nullptr;
+    while (auto* part = actors->GetNextActor())
+    {
+        const double* rgb = part->GetProperty()->GetColor();
+        if (part->GetVisibility() && rgb[0] > 0.99 && rgb[1] > 0.8 && rgb[2] < 0.01)
+            inlet = part;
+    }
+    ASSERT_TRUE(inlet);
+    const double* center = inlet->GetCenter();
+    renderer->SetWorldPoint(center[0],center[1],center[2],1);
+    renderer->WorldToDisplay();
+    auto* interactor = render->GetInteractor();
+    interactor->SetEventPosition(qRound(renderer->GetDisplayPoint()[0]),qRound(renderer->GetDisplayPoint()[1]));
+    list->setCurrentRow(-1);
+    interactor->LeftButtonPressEvent();
+    interactor->LeftButtonReleaseEvent();
+    EXPECT_EQ(list->currentRow(),6);
+    const auto capture = qEnvironmentVariable("BIOVASCULAR_CASE_CAPTURE");
+    if (!capture.isEmpty())
+        EXPECT_TRUE(window.grab().save(capture));
+    window.loadSample();
+    EXPECT_EQ(list->count(),0);
 }
 
 TEST(Desktop, TwoWayFlow)
