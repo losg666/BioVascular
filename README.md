@@ -4,6 +4,8 @@
 
 [求解器调试与参数设置报告（HTML）](docs/SolverTuning.html) · [逐面实测数据（CSV）](docs/SolverBenchmarks.csv)
 
+[本机 MCP 插件的启动、连接和求解示例](docs/MCP.md)
+
 [0.10 操作指南 · 外部网格、多出口、流固界面、电磁流固三场耦合与磁场扫描](docs/PressureGuide.md)
 
 **面向患者个体化血管模型的开源生物力学工作台**  

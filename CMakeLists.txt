@@ -67,7 +67,7 @@ if(BIOVASCULAR_BUILD_DESKTOP)
         CommonCore CommonDataModel GUISupportQt InteractionStyle RenderingCore RenderingOpenGL2
         IOGeometry IOXML InteractionWidgets ${solid_vtk}
     )
-    find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets LinguistTools)
+    find_package(Qt${VTK_QT_VERSION} REQUIRED COMPONENTS Widgets Network LinguistTools)
     set(catalog "${CMAKE_CURRENT_SOURCE_DIR}/translations/BioVascular_zh_CN.ts")
     set(qm "${CMAKE_CURRENT_BINARY_DIR}/BioVascular_zh_CN.qm")
     configure_file(translations/BioVascular.qrc BioVascular.qrc COPYONLY)
@@ -110,9 +110,14 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     target_link_libraries(Morph PRIVATE BioVascularMorph Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
     vtk_module_autoinit(TARGETS Morph MODULES ${VTK_LIBRARIES})
     add_dependencies(BioVascular Morph)
+    add_library(BioVascularMCP MODULE app/Workbench.h app/McpPlugin.cpp app/McpTools.cpp app/McpTools.h)
+    set_target_properties(BioVascularMCP PROPERTIES AUTOMOC ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
+    target_link_libraries(BioVascularMCP PRIVATE BioVascularCore Qt${VTK_QT_VERSION}::Widgets Qt${VTK_QT_VERSION}::Network)
+    add_dependencies(BioVascular BioVascularMCP)
     if(BIOVASCULAR_BUILD_MFEM)
         add_library(Multiphysics MODULE app/Workbench.h app/MultiphysicsPlugin.cpp
-            app/SolidPages.cpp app/SolidPages.h app/PulseBoundary.cpp app/CasePage.cpp app/Translation.cpp
+            app/SolidPages.cpp app/SolidPages.h app/SimulationControl.cpp app/PulseBoundary.cpp app/CasePage.cpp app/Translation.cpp
             app/MagneticScan.cpp app/MagneticScan.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")

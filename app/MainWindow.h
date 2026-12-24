@@ -26,7 +26,7 @@ class MainWindow : public QMainWindow, private WorkbenchHost
 public:
     MainWindow();
     ~MainWindow() override;
-    void loadSample();
+    void loadSample() override;
     void loadFile(const QString& path);
     bool saveGeometry(const QString& path);
 
@@ -37,7 +37,8 @@ private:
     bool exportMesh();
     bool installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin origin = MeshOrigin::Other);
     bool replaceGeometry(bio::MeshData mesh, const QString& title, const QString& areaFormat) override;
-    void loadBranch();
+    void loadBranch() override;
+    bool hasUnsavedChanges() const override { return !history.isClean(); }
     void changePage(int page);
     void refreshMesh(bool initial = false);
     void filterCells();

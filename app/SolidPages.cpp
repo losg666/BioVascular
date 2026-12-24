@@ -1,4 +1,5 @@
 #include "SolidPages.h"
+#include <QScopedValueRollback>
 #include "Translation.h"
 #include "TubeSample.h"
 #include "VesselMesh.h"
@@ -420,7 +421,7 @@ SolidPages::~SolidPages()
     renderer->RemoveActor2D(legend);
 }
 
-void SolidPages::createHollowModel()
+bool SolidPages::createHollowModel()
 {
     const double r = radius->value();
     if (modelType->currentIndex() == 3)
@@ -431,11 +432,12 @@ void SolidPages::createHollowModel()
         {
             boundaryReference = source;
             configure(r);
+            return true;
         }
-        return;
+        return false;
     }
     if (modelType->currentIndex() != 2)
-        return;
+        return false;
     auto straight = bio::makeHollowTube(r, thickness->value());
     auto vessel = straight;
     // Move each cross-section as a unit in Z planes. A radial offset preserves
@@ -457,12 +459,13 @@ void SolidPages::createHollowModel()
     }
     if (!host.replaceGeometry(std::move(vessel), profile->currentText(),
                               QCoreApplication::translate("MainWindow", "Wall %1")))
-        return;
+        return false;
 
     // MFEM tags the inner boundary by radius on the straight template only.
     // The original comparison and all integrations use the selected profile.
     boundaryReference = std::move(straight);
     configure(r);
+    return true;
 }
 
 void SolidPages::meshReplaced(MeshOrigin origin)
@@ -639,6 +642,7 @@ void SolidPages::updateMode()
 
 void SolidPages::invalidate()
 {
+    solveError.clear();
     if (tabs->currentIndex() == resultsPage)
         tabs->setCurrentIndex(calculationPage);
     tabs->setTabEnabled(resultsPage, false);
@@ -767,6 +771,7 @@ bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bi
     if (mode->currentIndex() == 2 || mode->currentIndex() == 3)
     {
         bio::SolveProgress state;
+        QScopedValueRollback<const bio::SolveProgress*> progressGuard(activeProgress, &state);
         progress.label->setText(title);
         progress.show();
         auto task = std::async(std::launch::async, bio::solveCoupledTube, mesh, reference, radius,
@@ -967,6 +972,7 @@ void SolidPages::drawPulse()
 
 void SolidPages::solve()
 {
+    QScopedValueRollback<bool> guard(solving, true);
     invalidate();
     try
     {
@@ -1013,6 +1019,7 @@ void SolidPages::solve()
     }
     catch (const std::exception& error)
     {
+        solveError = QString::fromUtf8(error.what());
         message->setText(translatedError(error.what()));
         return;
     }

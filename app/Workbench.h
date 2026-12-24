@@ -3,6 +3,7 @@
 #include "MeshData.h"
 #include <span>
 #include <QObject>
+#include <QJsonObject>
 #include <memory>
 
 class QTabWidget;
@@ -20,12 +21,17 @@ class SimulationControl
 public:
     virtual ~SimulationControl() = default;
     virtual void loadCase(const QString& path) = 0;
+    virtual bool createVessel(bool branch, const QJsonObject& parameters) = 0;
+    virtual QJsonObject simulation(const QString& operation, const QJsonObject& parameters) = 0;
 };
 
 class WorkbenchHost
 {
 public:
     virtual ~WorkbenchHost() = default;
+    virtual bool hasUnsavedChanges() const = 0;
+    virtual void loadSample() = 0;
+    virtual void loadBranch() = 0;
     virtual void previewPoints(const bio::Positions& points, std::span<const std::size_t> nodes) = 0;
     virtual void cancelPreview() = 0;
     virtual void commitPoints(bio::Positions points) = 0;

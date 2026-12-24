@@ -53,7 +53,12 @@ private:
     std::vector<std::pair<double,double>> caseWave;
     std::vector<int> casePortIds;
     unsigned long pickObserver = 0;
-    void createHollowModel();
+    bool createHollowModel();
+    bool createVessel(bool branch, const QJsonObject& parameters) override;
+    QJsonObject simulation(const QString& operation, const QJsonObject& parameters) override;
+    bool solving = false;
+    const bio::SolveProgress* activeProgress = nullptr;
+    QString solveError;
     void configure(double innerRadius);
     void invalidate();
     void displayResults(bool visible);
