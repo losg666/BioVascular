@@ -506,6 +506,16 @@ TEST(Desktop, PulsatileFlow)
     mode->setCurrentIndex(4);
     auto* field = window.findChild<QComboBox*>("solidField");
     ASSERT_EQ(field->count(), 6);
+    auto* blood = window.findChild<QGroupBox*>("carreauYasuda");
+    auto* wallModel = window.findChild<QGroupBox*>("dynamicWall");
+    ASSERT_TRUE(blood && wallModel && wallModel->isEnabled());
+    blood->setChecked(true);
+    EXPECT_EQ(field->count(), 8);
+    wallModel->setChecked(true);
+    EXPECT_EQ(field->count(), 9);
+    wallModel->setChecked(false);
+    blood->setChecked(false);
+    EXPECT_EQ(field->count(), 6);
     window.findChild<QPushButton*>("runSolid")->click();
     ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
     auto* slider = window.findChild<QSlider*>("pulseTime");
@@ -573,6 +583,20 @@ TEST(Desktop, PulsatileFlow)
     ASSERT_EQ(wall.size(), 15);
     EXPECT_LT(wall[13].toDouble(), 0.01);
     EXPECT_GT(wall[14].toDouble(), 0.01);
+
+    window.findChild<QSpinBox*>("pulseCycles")->setValue(1);
+    blood->setChecked(true);
+    wallModel->setChecked(true);
+    window.findChild<QPushButton*>("runSolid")->click();
+    ASSERT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+    ASSERT_EQ(slider->maximum(), 3);
+    for (int i = 6; i <= 8; ++i)
+    {
+        field->setCurrentIndex(i);
+        slider->setValue(i-5);
+        QApplication::processEvents();
+    }
+    EXPECT_TRUE(summary->text().contains(QStringLiteral("管壁峰值位移")));
     mode->setCurrentIndex(2);
     EXPECT_EQ(field->count(), 5);
 }
@@ -595,6 +619,8 @@ TEST(Desktop, SimVascularCase)
     auto* list = window.findChild<QListWidget*>("caseBoundaries");
     ASSERT_TRUE(list && list->isVisible());
     ASSERT_EQ(list->count(),9);
+    EXPECT_FALSE(window.findChild<QGroupBox*>("dynamicWall")->isEnabled());
+    EXPECT_TRUE(window.findChild<QGroupBox*>("carreauYasuda")->isEnabled());
     auto* ports = window.findChild<QTableWidget*>("vesselPorts");
     ASSERT_EQ(ports->rowCount(),4);
     EXPECT_EQ(ports->item(0,1)->checkState(),Qt::Checked);

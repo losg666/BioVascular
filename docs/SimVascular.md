@@ -69,6 +69,8 @@ $case = (Get-Item model\*0159*\cases\*\coarse\case.json).FullName
 build/solid/Release/BioVascular.exe $case
 build/solid/Release/CaseBenchmark.exe $case
 build/solid/Release/CaseBenchmark.exe $case 2
+# 0.12 可选非牛顿模型，使用算例中的黏度作为高剪切极限
+build/solid/Release/CaseBenchmark.exe $case 2 --carreau
 ```
 
 不传步数只加载。传入正整数后按原波形和原时间步运行指定前缀，最多一个周期。命令行打印 SI 数值及内部标签。前缀结果不计算完整周期指标。Windows 峰值使用进程峰值工作集。加载时间不含界面质量检查与渲染。求解时间含网格校验、准备、迭代及结果恢复。

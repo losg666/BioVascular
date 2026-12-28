@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.10.0 LANGUAGES CXX)
+project(BioVascular VERSION 0.12.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)

@@ -109,6 +109,23 @@ TEST_F(MeshIO, TaggedFlowAndCoupling)
     EXPECT_GT(coupled.flow.iterations, 1);
     EXPECT_EQ(coupled.wall.displacement.size(), mesh.points.size());
     EXPECT_EQ(coupled.flow.lumen.cells.size(), flow.lumen.cells.size());
+
+    pulse.wall = bio::DynamicWall{bio::inletRadius(mesh), 10000, 0.3, 1};
+    pulse.cycles = pulse.saveEvery = 1;
+    const auto moving = bio::solvePulsatile(mesh, 2, 1, 1, 1, pulse);
+    ASSERT_EQ(moving.size(), 4);
+    double history = 0;
+    for (const auto& frame : moving)
+    {
+        // RCR history must advance once per physical step, even after many wall trials.
+        const double q = frame.sections[3].flow;
+        history = (0.2/0.25 * history + q)/(0.2/0.25 + 0.5);
+        EXPECT_NEAR(frame.boundaryPressure[3], 1 + history + q, 1e-10);
+        EXPECT_LE(frame.wallResidual, pulse.wall->tolerance);
+    }
+    EXPECT_EQ(moving.back().cycle.tawss.size(), flow.lumen.points.size());
+    ASSERT_EQ(bio::readMesh((examples/"fluid10.vtu").string(), input), "");
+    EXPECT_THROW(bio::solvePulsatile(mesh, 2, 1, 1, 1, pulse), std::invalid_argument);
 }
 #endif
 

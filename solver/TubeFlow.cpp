@@ -1,4 +1,5 @@
 #include "TubeFlow.h"
+#include "MeshValidation.h"
 #include "VesselMesh.h"
 #include "TubeElectromagnetics.h"
 #include "TubeElasticity.h"
@@ -105,9 +106,57 @@ FlowResult solveStokes(const MeshData& wall, double inlet, OutletPressures outle
     return solveNavierStokes(wall, inlet, outlet, viscosity, 0);
 }
 
+double CarreauYasuda::viscosity(double rate, double highShear) const
+{
+    if (!(highShear > 0 && zeroViscosity >= highShear && timeConstant > 0 && shape > 0 &&
+          exponent > 0 && exponent <= 1 && rate >= 0 &&
+          std::isfinite(zeroViscosity + timeConstant + shape + rate)))
+        throw std::invalid_argument("Invalid Carreau-Yasuda parameters");
+    return highShear + (zeroViscosity-highShear) *
+        std::pow(1 + std::pow(timeConstant*rate, shape), (exponent-1)/shape);
+}
+
+static Eigen::Matrix3d velocityGradient(const MeshData& mesh, const Positions& u, int element)
+{
+    const auto& cell = mesh.cells[element];
+    Eigen::Matrix3d dx, du;
+    for (int j = 0; j < 3; ++j)
+    {
+        dx.col(j) = mesh.points[cell[j+1]] - mesh.points[cell[0]];
+        du.col(j) = u[cell[j+1]] - u[cell[0]];
+    }
+    return du * dx.inverse();
+}
+
+static void updateBlood(FlowResult& result, const CarreauYasuda& blood, double viscosity)
+{
+    const auto count = result.lumen.cells.size();
+    result.shearRate.resize(count);
+    result.apparentViscosity.resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto grad = velocityGradient(result.lumen, result.velocity, int(i));
+        result.shearRate[i] = std::sqrt(0.5) * (grad + grad.transpose()).norm();
+        result.apparentViscosity[i] = blood.viscosity(result.shearRate[i], viscosity);
+    }
+}
+
+class RelativeViscosity final : public mfem::Coefficient
+{
+public:
+    RelativeViscosity(const std::vector<double>& values, double base) : values(values), base(base) {}
+    double Eval(mfem::ElementTransformation& element, const mfem::IntegrationPoint&) override
+    {
+        return values.empty() ? 1 : values[element.ElementNo]/base;
+    }
+private:
+    const std::vector<double>& values;
+    double base;
+};
+
 static void recoverFlow(FlowResult& result, const MeshData& wall, const std::vector<std::size_t>& wallNodes, mfem::Mesh& mesh,
                         mfem::FiniteElementSpace& v, mfem::BlockVector& solution,
-                        double pressureScale, double outlet, double length, double viscosity)
+                        double pressureScale, double outlet, double length, double viscosity, const CarreauYasuda* blood)
 {
     result.velocity.resize(mesh.GetNV());
     result.pressure.resize(mesh.GetNV());
@@ -117,6 +166,8 @@ static void recoverFlow(FlowResult& result, const MeshData& wall, const std::vec
             result.velocity[i][d] = solution.GetBlock(0)[v.DofToVDof(i,d)] * pressureScale*length/viscosity;
         result.pressure[i] = outlet + pressureScale*solution.GetBlock(1)[i];
     }
+    if (blood)
+        updateBlood(result, *blood, viscosity);
     result.wallPressure.resize(wall.points.size());
     result.wettedFaces.clear();
     for (auto& section : result.sections)
@@ -141,15 +192,9 @@ static void recoverFlow(FlowResult& result, const MeshData& wall, const std::vec
             // tangential viscous traction. Average adjacent faces by area.
             int element, info;
             mesh.GetBdrElementAdjacentElement(i, element, info);
-            const auto& cell = result.lumen.cells[element];
-            Eigen::Matrix3d dx, du;
-            for (int j = 0; j < 3; ++j)
-            {
-                dx.col(j) = x[cell[j+1]] - x[cell[0]];
-                du.col(j) = u[cell[j+1]] - u[cell[0]];
-            }
-            const Eigen::Matrix3d grad = du * dx.inverse();
-            const Eigen::Vector3d viscous = -viscosity * (grad + grad.transpose()) * normal;
+            const auto grad = velocityGradient(result.lumen, u, element);
+            const double mu = result.apparentViscosity.empty() ? viscosity : result.apparentViscosity[element];
+            const Eigen::Vector3d viscous = -mu * (grad + grad.transpose()) * normal;
             const Eigen::Vector3d tangent = viscous - normal * (normal.dot(viscous)/normal.squaredNorm());
             for (int node : face)
             {
@@ -280,9 +325,20 @@ static double inletValue(const PulseSettings& pulse, double mean, double time, d
     return std::lerp(prev.second, next->second, (time-prev.first)/(next->first-prev.first));
 }
 
+struct MovingStep
+{
+    int step;
+    const FlowResult& old;
+    std::vector<double> history;
+};
+
+static FlowResult advanceWall(const MeshData& wall, double inlet, const OutletPressures& outlets,
+                              double viscosity, double density, SolveProgress* progress,
+                              const PulseSettings& pulse, MovingStep& motion, double dt);
+
 static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, OutletPressures outlets,
                                          double viscosity, double density, const MagneticField& magnetic,
-                                         SolveProgress* progress, const PulseSettings* pulse)
+                                         SolveProgress* progress, const PulseSettings* pulse, MovingStep* motion = nullptr)
 {
     if (progress && progress->cancelled)
         throw std::runtime_error("Solve cancelled");
@@ -394,6 +450,98 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
         : (wall.points[0] - wall.points[3 * branchHalfSectors]).norm() / 2;
     if (!(length > 0) || !std::isfinite(length))
         throw std::invalid_argument("Invalid flow parameters");
+    std::vector<Eigen::Vector3d> shearSum;
+    std::vector<double> magnitudeSum;
+    // Compare matching phases. Subtract the fixed reference pressure so a large
+    // baseline cannot conceal a changing Windkessel state under prescribed flow.
+    struct PortSample { double flow, pressure; };
+    std::vector<PortSample> previousCycle(pulse && pulse->cycles > 1 ? cycleSteps*result.sections.size() : 0);
+    double pressureChange = 0, pressureNorm = 0;
+    double flowChange = 0, flowNorm = 0;
+    auto recordCycle = [&](int t)
+    {
+        if (!previousCycle.empty() && t > steps-2*cycleSteps)
+        {
+            for (std::size_t j = 0; j < result.sections.size(); ++j)
+            {
+                auto& previous = previousCycle[((t-1)%cycleSteps)*result.sections.size()+j];
+                const double flux = result.sections[j].flow;
+                const double drop = result.boundaryPressure[j] - (j ? pressures[j-1] : outlet);
+                if (t > steps-cycleSteps)
+                {
+                    const double change = flux-previous.flow;
+                    const double dp = drop-previous.pressure;
+                    pressureChange += dp*dp;
+                    pressureNorm += drop*drop;
+                    flowChange += change*change;
+                    flowNorm += flux*flux;
+                }
+                previous = {flux, drop};
+            }
+        }
+        if (t > steps-cycleSteps)
+        {
+            // Integrate every physical step, independent of animation sampling.
+            if (shearSum.empty())
+            {
+                shearSum.assign(result.lumen.points.size(), Eigen::Vector3d::Zero());
+                magnitudeSum.resize(shearSum.size());
+            }
+            for (std::size_t node = 0; node < wallNodes.size(); ++node)
+            {
+                if (wallNodes[node] == wall.points.size())
+                    continue;
+                shearSum[node] += result.wallShear[wallNodes[node]];
+                magnitudeSum[node] += result.shearMagnitude[node];
+            }
+        }
+        if (t == steps)
+        {
+            auto& cycle = result.cycle;
+            if (pulse->cycles > 1)
+            {
+                cycle.relativeFlowError = std::sqrt(flowChange/std::max(flowNorm, 1e-60));
+                cycle.relativePressureError = std::sqrt(pressureChange/std::max(pressureNorm, 1e-60));
+            }
+            for (std::size_t i = 0; i < shearSum.size(); ++i)
+            {
+                const double net = shearSum[i].norm()/cycleSteps;
+                const double mean = magnitudeSum[i]/cycleSteps;
+                cycle.tawss.push_back(mean);
+                cycle.osi.push_back(mean > 1e-12 ? 0.5*(1-std::min(1.0, net/mean)) : NAN);
+                cycle.rrt.push_back(net > 1e-12 ? 1/net : NAN);
+            }
+        }
+    };
+
+    if (pulse && pulse->wall && !motion)
+    {
+        const auto& material = *pulse->wall;
+        if ((tagged && !hasSolid(wall)) || !(material.radius > 0 && material.density > 0 &&
+            material.relaxation > 0 && material.relaxation <= 1 && material.tolerance > 0 &&
+            material.maxIterations > 0 && std::isfinite(material.radius + material.density + material.tolerance)))
+            throw std::invalid_argument("Dynamic coupling requires a solid wall and valid parameters");
+        result.velocity.assign(result.lumen.points.size(), Eigen::Vector3d::Zero());
+        result.wallDisplacement.assign(wall.points.size(), Eigen::Vector3d::Zero());
+        result.wallVelocity = result.wallDisplacement;
+        MovingStep state{1, result, std::vector<double>(tags.size())};
+        for (int t = 1; t <= steps; ++t)
+        {
+            state.step = t;
+            result = advanceWall(wall, inlet, outlets, viscosity, density, progress, *pulse, state, dt);
+            if (pulse->stepLimit == t && t < steps)
+            {
+                frames.push_back(std::move(result));
+                break;
+            }
+            recordCycle(t);
+            if (t == steps)
+                frames.push_back(std::move(result));
+            else if (t % pulse->saveEvery == 0)
+                frames.push_back(result);
+        }
+        return frames;
+    }
     auto scaled = result.lumen;
     for (auto& point : scaled.points)
         point /= length;
@@ -439,6 +587,8 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             if (!(r1 >= 0 && r2 > 0 && c > 0 && std::isfinite(r1+r2+c)))
                 throw std::invalid_argument("Invalid Windkessel parameters");
             auto& port = ports[j];
+            if (motion)
+                port.history = motion->history[j];
             port.gain = 1 / (c/dt + 1/r2);
             port.decay = port.gain * (c/dt);
             port.impedance = r1 + port.gain;
@@ -473,7 +623,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
         diffusion.SpMat().EliminateRowCol(i);
     for (int i : essential)
         force[i] = 0;
-    divergence.SpMat().EliminateCols(marker);
+
 
     mfem::Array<int> offsets({0, v.GetVSize(), v.GetVSize()+p.GetVSize()});
     mfem::TransposeOperator gradient(&divergence.SpMat());
@@ -493,7 +643,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     mfem::BlockDiagonalPreconditioner preconditioner(offsets);
     preconditioner.SetDiagonalBlock(0, &velocityInverse);
     std::unique_ptr<TransientPressure> transientPressure;
-    if (pulse && p.GetVSize() > 10000)
+    if (pulse && (p.GetVSize() > 10000 || pulse->blood || motion))
         transientPressure = std::make_unique<TransientPressure>(mass.SpMat(),p,fixed,transient);
     preconditioner.SetDiagonalBlock(1, &pressureInverse);
     mfem::BlockLowerTriangularPreconditioner triangular(offsets);
@@ -507,6 +657,29 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     mfem::BlockVector rhs(offsets), solution(offsets);
     rhs = 0.0;
     solution = 0.0;
+    const auto* blood = pulse && pulse->blood ? &*pulse->blood : nullptr;
+    mfem::Vector gridVelocity(motion ? v.GetVSize() : 0), lifting(gridVelocity.Size());
+    if (motion)
+    {
+        const double scale = viscosity/(pressureScale*length);
+        result.velocity = motion->old.velocity;
+        for (int i = 0; i < nv; ++i)
+            for (int d = 0; d < 3; ++d)
+            {
+                const int k = v.DofToVDof(i,d);
+                solution.GetBlock(0)[k] = result.velocity[i][d]*scale;
+                gridVelocity[k] = (result.lumen.points[i][d]-motion->old.lumen.points[i][d])*scale/dt;
+                lifting[k] = marker[k] ? gridVelocity[k] : 0;
+            }
+        // The continuity block is -D. Move the known wall columns to the right.
+        divergence.SpMat().Mult(lifting, rhs.GetBlock(1));
+    }
+    divergence.SpMat().EliminateCols(marker);
+    if (blood)
+    {
+        result.velocity.resize(nv, Eigen::Vector3d::Zero());
+        updateBlood(result, *blood, viscosity);
+    }
     if (!pulse && pressureScale != 0)
     {
         force *= (inlet - outlet) / pressureScale;
@@ -526,15 +699,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     // and retain the Stokes pressure stabilization. Convection breaks symmetry.
     const double inertia = density * pressureScale * length * length / (viscosity*viscosity);
     const bool feedback = !magnetic.tesla.isZero(0) && pressureScale != 0;
-    std::vector<Eigen::Vector3d> shearSum;
-    std::vector<double> magnitudeSum;
-    // Compare matching phases. Subtract the fixed reference pressure so a large
-    // baseline cannot conceal a changing Windkessel state under prescribed flow.
-    struct PortSample { double flow, pressure; };
-    std::vector<PortSample> previousCycle(pulse && pulse->cycles > 1 ? cycleSteps*result.sections.size() : 0);
-    double pressureChange = 0, pressureNorm = 0;
-    double flowChange = 0, flowNorm = 0;
-    for (int t = 1; t <= steps; ++t)
+    for (int t = motion ? motion->step : 1; t <= steps; ++t)
     {
         double target = 0;
         if (pulse)
@@ -598,17 +763,46 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                 mfem::BilinearForm advection(&p);
                 mfem::BlockOperator transport(components);
                 // The pulsatile initial condition is rest, hence no convection.
-                if (!pulse || t > 1)
+                if (!pulse || t > 1 || motion)
                 {
+                    if (motion)
+                        previous -= gridVelocity;
                     advection.AddDomainIntegrator(new mfem::ConvectionIntegrator(wind, inertia));
                     advection.Assemble();
                     advection.Finalize(0);
+                    if (motion)
+                        for (int d = 0; d < 3; ++d)
+                        {
+                            mfem::Vector known(lifting, d*n, n), load(rhs.GetBlock(0), d*n, n);
+                            advection.SpMat().AddMult(known, load, -1);
+                        }
                     for (int i : wallDofs)
                         advection.SpMat().EliminateRowCol(i, mfem::Operator::DIAG_ZERO);
                     for (int d = 0; d < 3; ++d)
                         transport.SetBlock(d, d, &advection.SpMat());
                 }
-                mfem::SumOperator momentum(&helmholtz, 1, &transport, 1, false, false);
+                // Freeze viscosity at the previous time level, like the Oseen wind.
+                // Symmetric stress couples velocity components. Keep the scalar preconditioner.
+                RelativeViscosity ratio(result.apparentViscosity, viscosity);
+                mfem::ConstantCoefficient zero(0);
+                mfem::BilinearForm stress(&v);
+                mfem::Operator* viscous = &helmholtz;
+                if (blood || motion)
+                {
+                    stress.AddDomainIntegrator(new mfem::ElasticityIntegrator(zero, ratio));
+                    stress.AddDomainIntegrator(new mfem::VectorMassIntegrator(timeWeight));
+                    stress.Assemble();
+                    stress.Finalize(0);
+                    if (motion)
+                        stress.SpMat().AddMult(lifting, rhs.GetBlock(0), -1);
+                    for (int i : essential)
+                    {
+                        stress.SpMat().EliminateRowCol(i);
+                        rhs.GetBlock(0)[i] = motion ? lifting[i] : 0;
+                    }
+                    viscous = &stress.SpMat();
+                }
+                mfem::SumOperator momentum(viscous, 1, &transport, 1, false, false);
                 OutletOperator coupled(momentum, ports, conductance);
                 system.SetBlock(0, 0, &coupled);
                 mfem::GMRESSolver linearSolver;
@@ -666,7 +860,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
         result.time = t * dt;
         result.inletFlow = result.outletFlow = 0;
         result.leftFlow = result.rightFlow = 0;
-        recoverFlow(result, wall, wallNodes, mesh, v, solution, pressureScale, outlet, length, viscosity);
+        recoverFlow(result, wall, wallNodes, mesh, v, solution, pressureScale, outlet, length, viscosity, blood);
         if (pulse)
         {
             for (std::size_t j = 0; j < ports.size(); ++j)
@@ -675,64 +869,15 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                 const double flux = result.sections[j+1].flow;
                 result.boundaryPressure[j+1] = pressures[j] + port.decay*port.history + port.impedance*flux;
                 port.history = port.decay*port.history + port.gain*flux;
+                if (motion)
+                    motion->history[j] = port.history;
             }
-            if (pulse->stepLimit == t && t < steps)
+            if (motion || (pulse->stepLimit == t && t < steps))
             {
                 frames.push_back(std::move(result));
                 break;
             }
-            if (!previousCycle.empty() && t > steps-2*cycleSteps)
-            {
-                for (std::size_t j = 0; j < result.sections.size(); ++j)
-                {
-                    auto& previous = previousCycle[((t-1)%cycleSteps)*result.sections.size()+j];
-                    const double flux = result.sections[j].flow;
-                    const double drop = result.boundaryPressure[j] - (j ? pressures[j-1] : outlet);
-                    if (t > steps-cycleSteps)
-                    {
-                        const double change = flux-previous.flow;
-                        const double dp = drop-previous.pressure;
-                        pressureChange += dp*dp;
-                        pressureNorm += drop*drop;
-                        flowChange += change*change;
-                        flowNorm += flux*flux;
-                    }
-                    previous = {flux, drop};
-                }
-            }
-            if (t > steps-cycleSteps)
-            {
-                // Integrate every physical step, independent of animation sampling.
-                if (shearSum.empty())
-                {
-                    shearSum.assign(result.lumen.points.size(), Eigen::Vector3d::Zero());
-                    magnitudeSum.resize(shearSum.size());
-                }
-                for (std::size_t node = 0; node < wallNodes.size(); ++node)
-                {
-                    if (wallNodes[node] == wall.points.size())
-                        continue;
-                    shearSum[node] += result.wallShear[wallNodes[node]];
-                    magnitudeSum[node] += result.shearMagnitude[node];
-                }
-            }
-            if (t == steps)
-            {
-                auto& cycle = result.cycle;
-                if (pulse->cycles > 1)
-                {
-                    cycle.relativeFlowError = std::sqrt(flowChange/std::max(flowNorm, 1e-60));
-                    cycle.relativePressureError = std::sqrt(pressureChange/std::max(pressureNorm, 1e-60));
-                }
-                for (std::size_t i = 0; i < shearSum.size(); ++i)
-                {
-                    const double net = shearSum[i].norm()/cycleSteps;
-                    const double mean = magnitudeSum[i]/cycleSteps;
-                    cycle.tawss.push_back(mean);
-                    cycle.osi.push_back(mean > 1e-12 ? 0.5*(1-std::min(1.0, net/mean)) : NAN);
-                    cycle.rrt.push_back(net > 1e-12 ? 1/net : NAN);
-                }
-            }
+            recordCycle(t);
             if (t % pulse->saveEvery && t != steps)
                 continue;
         }
@@ -742,6 +887,101 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             frames.push_back(result);
     }
     return frames;
+}
+
+// Imported meshes share interface vertices. Extend their displacement into
+// the lumen by graph smoothing, keeping the caps and solid nodes prescribed.
+static MeshData displacedMesh(const MeshData& wall, Positions offset)
+{
+    MeshData moved = wall;
+    if (!wall.vessel.empty())
+    {
+        std::vector<bool> fixed(offset.size());
+        for (std::size_t i = 0; i < wall.cells.size(); ++i)
+        {
+            if (wall.vessel[i].region == 2)
+                for (auto node : wall.cells[i])
+                    fixed[node] = true;
+            for (int j = 0; j < 4; ++j)
+                if (wall.vessel[i].faces[j] != 0)
+                    for (auto node : oppositeFace(wall.cells[i], j))
+                        fixed[node] = true;
+        }
+        std::vector<std::vector<std::size_t>> neighbors(offset.size());
+        for (const auto& cell : wall.cells)
+            for (auto node : cell)
+                if (!fixed[node])
+                    for (auto other : cell)
+                        if (other != node)
+                            neighbors[node].push_back(other);
+        for (int k = 0; k < 30; ++k)
+            for (std::size_t i = 0; i < offset.size(); ++i)
+                if (!neighbors[i].empty())
+                {
+                    offset[i].setZero();
+                    for (auto j : neighbors[i])
+                        offset[i] += offset[j];
+                    offset[i] /= double(neighbors[i].size());
+                }
+    }
+    for (std::size_t i = 0; i < offset.size(); ++i)
+        moved.points[i] += offset[i];
+    if (auto error = checkDeformation(wall, moved.points, 0); !error.empty())
+        throw std::runtime_error(error);
+    return moved;
+}
+
+static FlowResult advanceWall(const MeshData& wall, double inlet, const OutletPressures& outlets,
+                              double viscosity, double density, SolveProgress* progress,
+                              const PulseSettings& pulse, MovingStep& motion, double dt)
+{
+    const auto& m = *pulse.wall;
+    const auto& reference = m.reference.points.empty() ? wall : m.reference;
+    const auto& old = motion.old;
+    Positions guess = old.wallDisplacement;
+    WallInertia mass{m.density/(dt*dt), guess};
+    for (std::size_t i = 0; i < guess.size(); ++i)
+        mass.predictor[i] += dt * old.wallVelocity[i];
+    int iterations = 0;
+    for (int k = 1; k <= m.maxIterations; ++k)
+    {
+        // Roll back velocity and Windkessel history for every interface trial.
+        MovingStep trial = motion;
+        auto moved = displacedMesh(wall, guess);
+        auto frames = solveFlow(moved, inlet, outlets, viscosity, density, {}, progress, &pulse, &trial);
+        auto& flow = frames.front();
+        iterations += flow.iterations;
+        const auto solid = solveWallPressure(wall, m.radius, m.young, m.poisson,
+                                             flow.wallPressure, reference, flow.wallShear, &mass);
+        double residual = 0;
+        for (std::size_t i = 0; i < guess.size(); ++i)
+        {
+            const double delta = (solid.displacement[i]-guess[i]).norm()/m.radius;
+            if (!std::isfinite(delta))
+                throw std::runtime_error("Invalid wall displacement");
+            residual = std::max(residual, delta);
+        }
+        if (progress)
+        {
+            progress->wallStep = k;
+            progress->wallResidual = residual;
+        }
+        if (residual <= m.tolerance)
+        {
+            motion.history = std::move(trial.history);
+            flow.wallIterations = k;
+            flow.iterations = iterations;
+            flow.wallResidual = residual;
+            flow.wallDisplacement = guess;
+            flow.wallVelocity.resize(guess.size());
+            for (std::size_t i = 0; i < guess.size(); ++i)
+                flow.wallVelocity[i] = (guess[i]-old.wallDisplacement[i])/dt;
+            return std::move(flow);
+        }
+        for (std::size_t i = 0; i < guess.size(); ++i)
+            guess[i] += m.relaxation * (solid.displacement[i]-guess[i]);
+    }
+    throw std::runtime_error("Dynamic wall did not converge at step " + std::to_string(motion.step));
 }
 
 FlowResult solveNavierStokes(const MeshData& wall, double inlet, OutletPressures outlet, double viscosity, double density,

@@ -16,11 +16,17 @@ struct ElasticResult
     std::array<double, 2> peaks() const;
 };
 
+struct WallInertia
+{
+    double factor; // density / dt^2
+    Positions predictor;
+};
+
 ElasticResult solveTension(const MeshData& source, double young, double poisson, double traction,
                            TubeBoundary clamp = Inlet);
 ElasticResult solveWallPressure(const MeshData& source, double innerRadius, double young, double poisson,
                                 const std::vector<double>& nodalPressure, const MeshData& reference,
-                                const std::vector<Eigen::Vector3d>& shear = {});
+                                const std::vector<Eigen::Vector3d>& shear = {}, const WallInertia* inertia = nullptr);
 ElasticResult solvePressure(const MeshData& source, double innerRadius, double young,
                             double poisson, double pressure, const MeshData* reference = nullptr);
 }

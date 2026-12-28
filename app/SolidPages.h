@@ -121,6 +121,8 @@ private:
     QPushButton* scanButton;
     QLineEdit* strengths;
     QComboBox* mode;
+    QGroupBox *bloodModel, *dynamicWall;
+    QDoubleSpinBox *zeroViscosity, *timeConstant, *powerIndex, *shape, *wallDensity;
     QDoubleSpinBox *outlet, *rightOutlet, *viscosity, *density;
     QLabel *outletLabel, *rightOutletLabel, *viscosityLabel, *densityLabel;
     QComboBox* geometry = nullptr;

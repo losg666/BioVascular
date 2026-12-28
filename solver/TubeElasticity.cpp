@@ -121,7 +121,7 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
 static ElasticResult solveTube(const MeshData& source, double young, double poisson, double traction,
                                TubeBoundary clamp, double innerRadius, const MeshData* reference,
                                const std::vector<double>* nodalPressure = nullptr,
-                               const std::vector<Eigen::Vector3d>* shear = nullptr)
+                               const std::vector<Eigen::Vector3d>* shear = nullptr, const WallInertia* inertia = nullptr)
 {
     if (clamp != Inlet && clamp != Outlet)
         throw std::invalid_argument("Clamp one end of the tube");
@@ -138,15 +138,22 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
         const auto part = extractDomain(source, 2);
         std::vector<double> pressures;
         Positions stresses;
+        WallInertia local{};
         for (auto node : part.nodes)
         {
+            if (inertia)
+            {
+                local.factor = inertia->factor;
+                local.predictor.push_back(inertia->predictor.at(node));
+            }
             if (nodalPressure)
                 pressures.push_back(nodalPressure->at(node));
             if (shear)
                 stresses.push_back(shear->at(node));
         }
         const auto solid = solveTube(part.mesh, young, poisson, traction, clamp, innerRadius, nullptr,
-                                     nodalPressure ? &pressures : nullptr, shear ? &stresses : nullptr);
+                                     nodalPressure ? &pressures : nullptr, shear ? &stresses : nullptr,
+                                     inertia ? &local : nullptr);
         ElasticResult combined;
         combined.displacement.assign(source.points.size(), Eigen::Vector3d::Zero());
         combined.vonMises.resize(source.cells.size());
@@ -203,11 +210,24 @@ static ElasticResult solveTube(const MeshData& source, double young, double pois
         rhs.AddBoundaryIntegrator(new mfem::VectorBoundaryLFIntegrator(force), loaded);
     }
     space.GetEssentialTrueDofs(fixed, essential);
+    // Backward Euler eliminates wall velocity: (K + M/dt^2) u = f + M (u_old + dt v_old)/dt^2.
+    mfem::ConstantCoefficient mass(inertia ? inertia->factor : 0);
+    mfem::GridFunction history(&space);
+    mfem::VectorGridFunctionCoefficient previous(&history);
+    if (inertia)
+    {
+        for (int i = 0; i < mesh.GetNV(); ++i)
+            for (int d = 0; d < 3; ++d)
+                history[space.DofToVDof(i,d)] = inertia->factor * inertia->predictor.at(i)[d];
+        rhs.AddDomainIntegrator(new mfem::VectorDomainLFIntegrator(previous));
+    }
     rhs.Assemble();
     mfem::ConstantCoefficient mu(young / (2 * (1 + poisson)));
     mfem::ConstantCoefficient lambda(young * poisson / ((1 + poisson) * (1 - 2 * poisson)));
     mfem::BilinearForm stiffness(&space);
     stiffness.AddDomainIntegrator(new mfem::ElasticityIntegrator(lambda, mu));
+    if (inertia)
+        stiffness.AddDomainIntegrator(new mfem::VectorMassIntegrator(mass));
     stiffness.Assemble();
     mfem::GridFunction u(&space);
     u = 0.0;
@@ -259,12 +279,12 @@ ElasticResult solveTension(const MeshData& source, double young, double poisson,
 
 ElasticResult solveWallPressure(const MeshData& source, double innerRadius, double young, double poisson,
                                 const std::vector<double>& nodalPressure, const MeshData& reference,
-                                const std::vector<Eigen::Vector3d>& shear)
+                                const std::vector<Eigen::Vector3d>& shear, const WallInertia* inertia)
 {
     if (!(innerRadius > 0) || nodalPressure.size() != source.points.size())
         throw std::invalid_argument("Invalid wall pressure field");
     return solveTube(source, young, poisson, 0, Inlet, innerRadius, &reference, &nodalPressure,
-                     shear.empty() ? nullptr : &shear);
+                     shear.empty() ? nullptr : &shear, inertia);
 }
 
 ElasticResult solvePressure(const MeshData& source, double innerRadius, double young,

@@ -412,3 +412,48 @@ TEST(Solid, AxialTension)
         EXPECT_NEAR(reverse.displacement[i].z(), 0.01 * (tube.points[i].z() - 1.5), 1e-9);
     EXPECT_THROW(bio::solveTension(tube, 1000, 0.5, 10), std::invalid_argument);
 }
+
+TEST(PulseMaterial, ShearThinning)
+{
+    bio::CarreauYasuda blood;
+    EXPECT_DOUBLE_EQ(blood.viscosity(0, 0.0035), blood.zeroViscosity);
+    EXPECT_GT(blood.viscosity(1, 0.0035), blood.viscosity(100, 0.0035));
+    EXPECT_NEAR(blood.viscosity(1e16, 0.0035), 0.0035, 1e-10);
+    EXPECT_THROW(blood.viscosity(1, 1), std::invalid_argument);
+    bio::PulseSettings pulse;
+    pulse.blood = blood;
+    pulse.maxStep = 0.2;
+    auto tube = bio::makeHollowTube(1, 0.2);
+    const auto frames = bio::solvePulsatile(tube, 0.01, 0, 0.0035, 1, pulse);
+    ASSERT_EQ(frames.size(), 4);
+    const auto& f = frames.back();
+    ASSERT_EQ(f.apparentViscosity.size(), f.lumen.cells.size());
+    ASSERT_EQ(f.shearRate.size(), f.lumen.cells.size());
+    EXPECT_LT(*std::min_element(f.apparentViscosity.begin(), f.apparentViscosity.end()), blood.zeroViscosity);
+    EXPECT_GE(*std::min_element(f.apparentViscosity.begin(), f.apparentViscosity.end()), 0.0035);
+}
+
+TEST(PulseMaterial, MovingWall)
+{
+    bio::PulseSettings pulse;
+    pulse.wall = bio::DynamicWall{1, 10000, 0.3, 1};
+    pulse.maxStep = 0.2;
+    pulse.stepLimit = 2;
+    auto tube = bio::makeHollowTube(1, 0.2);
+    const auto frames = bio::solvePulsatile(tube, 2, 1, 1, 1, pulse);
+    ASSERT_EQ(frames.size(), 2);
+    const auto& f = frames.back();
+    EXPECT_GT(f.wallIterations, 1);
+    EXPECT_LE(f.wallResidual, pulse.wall->tolerance);
+    double peak = 0;
+    for (std::size_t i = 0; i < tube.points.size(); i += 3)
+    {
+        const auto j = (i/3/bio::tubeSectors+1)*(1+4*bio::tubeSectors)-bio::tubeSectors+i/3%bio::tubeSectors;
+        EXPECT_NEAR((f.lumen.points[j]-tube.points[i]-f.wallDisplacement[i]).norm(), 0, 1e-12);
+        EXPECT_NEAR((f.velocity[j]-f.wallVelocity[i]).norm(), 0, 1e-7);
+        peak = std::max(peak, f.wallDisplacement[i].norm());
+    }
+    EXPECT_GT(peak, 0);
+    pulse.wall->maxIterations = 1;
+    EXPECT_THROW(bio::solvePulsatile(tube, 2, 1, 1, 1, pulse), std::runtime_error);
+}

@@ -31,6 +31,20 @@ struct Windkessel
     double proximal, distal, compliance; // Pa s/m^3, Pa s/m^3, m^3/Pa
 };
 
+struct CarreauYasuda
+{
+    double zeroViscosity = 0.056, timeConstant = 3.313, exponent = 0.3568, shape = 2;
+    double viscosity(double rate, double highShear) const;
+};
+
+struct DynamicWall
+{
+    double radius, young, poisson;
+    double density = 1100, relaxation = 0.65, tolerance = 1e-6;
+    int maxIterations = 20;
+    MeshData reference;
+};
+
 struct PulseSettings
 {
     double heartRate = 75; // beats/min
@@ -42,6 +56,8 @@ struct PulseSettings
     bool prescribeFlow = false;
     std::vector<std::optional<Windkessel>> rcr = std::vector<std::optional<Windkessel>>(2);
     int stepLimit = 0; // Benchmark prefix, preserving the original period and dt
+    std::optional<CarreauYasuda> blood;
+    std::optional<DynamicWall> wall;
 };
 
 struct Section
@@ -69,6 +85,10 @@ struct FlowResult
     std::vector<Eigen::Vector3d> wallShear;
     std::vector<double> shearMagnitude;
     std::vector<std::array<int, 3>> wettedFaces;
+    std::vector<double> shearRate, apparentViscosity;
+    Positions wallDisplacement, wallVelocity;
+    int wallIterations = 0;
+    double wallResidual = 0;
     double rigidFlow = 0;
     double residual = 0;
     double velocityResidual = 0;

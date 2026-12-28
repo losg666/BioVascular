@@ -151,7 +151,7 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     mode = new QComboBox;
     mode->setObjectName("solveMode");
     mode->addItems({tr("Uniform pressure"), tr("Stokes + wall elasticity"), tr("Two-way Navier-Stokes"),
-                    tr("Magnetohydrodynamics and wall elasticity"), tr("Pulsatile flow (rigid wall)")});
+                    tr("Magnetohydrodynamics and wall elasticity"), tr("Pulsatile flow")});
     panel->addWidget(mode);
     portTable = new QTableWidget(0, 5);
     defaultPortDisplay = portTable->itemDelegate();
@@ -250,6 +250,42 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     pulseInputs->addRow(tr("Max step (s)"), maxStep);
     pulseInputs->addRow(tr("Cycles"), cycles);
     pulseInputs->addRow(tr("Save every N steps"), saveEvery);
+    bloodModel = new QGroupBox("Carreau-Yasuda");
+    bloodModel->setObjectName("carreauYasuda");
+    dynamicWall = new QGroupBox(tr("Dynamic wall"));
+    dynamicWall->setObjectName("dynamicWall");
+    for (auto* group : {bloodModel, dynamicWall})
+    {
+        group->setCheckable(true);
+        group->setChecked(false);
+        pulseInputs->addRow(group);
+    }
+    auto* bloodInputs = new QFormLayout(bloodModel);
+    zeroViscosity = new QDoubleSpinBox;
+    timeConstant = new QDoubleSpinBox;
+    powerIndex = new QDoubleSpinBox;
+    shape = new QDoubleSpinBox;
+    for (auto* box : {zeroViscosity, timeConstant, powerIndex, shape})
+    {
+        box->setDecimals(6);
+        box->setRange(0.000001, 10000);
+        box->setSingleStep(0.001);
+    }
+    const bio::CarreauYasuda defaults;
+    zeroViscosity->setValue(defaults.zeroViscosity);
+    timeConstant->setValue(defaults.timeConstant);
+    powerIndex->setMaximum(1);
+    powerIndex->setValue(defaults.exponent);
+    shape->setValue(defaults.shape);
+    bloodInputs->addRow(tr("Zero shear (Pa s)"), zeroViscosity);
+    bloodInputs->addRow(tr("Time constant (s)"), timeConstant);
+    bloodInputs->addRow("n", powerIndex);
+    bloodInputs->addRow("a", shape);
+    wallDensity = new QDoubleSpinBox;
+    wallDensity->setRange(1, 100000);
+    wallDensity->setValue(1100);
+    auto* wallInputs = new QFormLayout(dynamicWall);
+    wallInputs->addRow(tr("Wall density (kg/m3)"), wallDensity);
     createBoundaries(pulseInputs);
     panel->addWidget(pulsePanel);
     magneticPanel = new QWidget;
@@ -405,7 +441,10 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     connect(mode, qOverload<int>(&QComboBox::currentIndexChanged), this, &SolidPages::updateMode);
     for (auto* input : {cycles, saveEvery})
         connect(input, qOverload<int>(&QSpinBox::valueChanged), this, &SolidPages::invalidate);
-    for (auto* input : {young, poisson, heartRate, amplitude, maxStep, traction, outlet, rightOutlet, viscosity, density, sigma, magneticX, magneticY, magneticZ})
+    connect(dynamicWall, &QGroupBox::toggled, this, &SolidPages::updateMode);
+    connect(bloodModel, &QGroupBox::toggled, this, &SolidPages::updateMode);
+    for (auto* input : {zeroViscosity, timeConstant, powerIndex, shape, wallDensity,
+                        young, poisson, heartRate, amplitude, maxStep, traction, outlet, rightOutlet, viscosity, density, sigma, magneticX, magneticY, magneticZ})
         connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::invalidate);
     invalidate();
     tabs->setTabEnabled(calculationPage, false);
@@ -546,6 +585,8 @@ void SolidPages::configure(double innerRadius)
         poisson->setValue(innerRadius > 0 ? 0.45 : 0.3);
     }
     initialRadius = innerRadius;
+    dynamicWall->setChecked(false);
+    bloodModel->setChecked(false);
     configurePorts();
     original = isHollow() && !fluidOnly ? source : bio::MeshData{};
     geometry->setVisible(isHollow());
@@ -585,8 +626,11 @@ void SolidPages::updateMode()
     amplitude->setEnabled(!csv);
     heartRate->setEnabled(!csv);
     geometry->setVisible(isHollow() && !pulse && !fluidOnly);
-    young->setEnabled(!pulse && !fluidOnly);
-    poisson->setEnabled(!pulse && !fluidOnly);
+    dynamicWall->setEnabled(!fluidOnly);
+    const bool elastic = !fluidOnly && (!pulse || dynamicWall->isChecked());
+    young->setEnabled(elastic);
+    poisson->setEnabled(elastic);
+    viscosityLabel->setText(pulse && bloodModel->isChecked() ? tr("High-shear viscosity") : tr("Dynamic viscosity"));
     play->setText(pulse ? tr("Play time steps") : tr("Animate deformation"));
     animationAction->setText(play->text());
     field->clear();
@@ -622,9 +666,13 @@ void SolidPages::updateMode()
             {
                 loadLabel->setText(tr("Mean inlet pressure"));
                 field->addItems({"TAWSS (Pa)", "OSI", "RRT (1/Pa)"});
+                if (bloodModel->isChecked())
+                    field->addItems({tr("Shear rate (1/s)"), tr("Apparent viscosity (Pa s)")});
+                if (elastic)
+                    field->addItem(tr("Wall displacement (mm)"));
                 if (rcr[0]->isChecked())
                     outletLabel->setText(branch ? tr("Left reference pressure") : tr("Reference pressure"));
-                description->setText(tr("Rigid wall, initially at rest. With RCR, outlet pressure is the distal reference."));
+                description->setText(elastic ? tr("Moving mesh and elastic wall, initially at rest.") : tr("Rigid wall, initially at rest. With RCR, outlet pressure is the distal reference."));
             }
             if (mode->currentIndex() == 3)
                 description->setText(tr("Lorentz feedback enabled. Insulated wall and ends."));
@@ -737,6 +785,8 @@ void SolidPages::toDisplayUnits(bio::FlowResult& fluid) const
         fluid.sections.at(i).tag = casePortIds[i];
     for (auto& point : fluid.lumen.points)
         point *= 1000;
+    for (auto& u : fluid.wallDisplacement)
+        u *= 1000;
     for (auto& v : fluid.velocity)
         v *= 100;
     for (auto& pressure : fluid.pressure)
@@ -879,7 +929,15 @@ void SolidPages::scan()
 
 void SolidPages::solvePulse()
 {
-    const auto pulse = pulseSettings();
+    auto pulse = pulseSettings();
+    if (bloodModel->isChecked())
+        pulse.blood = bio::CarreauYasuda{zeroViscosity->value(), timeConstant->value(),
+                                         powerIndex->value(), shape->value()};
+    if (!fluidOnly && dynamicWall->isChecked())
+    {
+        pulse.wall = bio::DynamicWall{initialRadius*1e-3, young->value()*1e6, poisson->value(), wallDensity->value()};
+        pulse.wall->reference = inMetres(boundaryReference);
+    }
     SolveDialog progress(tabs);
     bio::SolveProgress state;
     progress.show();
@@ -890,7 +948,11 @@ void SolidPages::solvePulse()
     {
         QCoreApplication::processEvents();
         state.cancelled = progress.cancelled;
-        progress.label->setText(tr("Pulsatile flow, step %1").arg(state.timeStep.load()));
+        if (pulse.wall)
+            progress.label->setText(tr("Step %1, wall iteration %2, residual %3")
+                .arg(state.timeStep.load()).arg(state.wallStep.load()).arg(state.wallResidual.load(), 0, 'g', 3));
+        else
+            progress.label->setText(tr("Pulsatile flow, step %1").arg(state.timeStep.load()));
         progress.adjustSize();
     }
     auto samples = task.get();
@@ -912,6 +974,14 @@ void SolidPages::drawPulse()
         .arg(selected.inletFlow).arg(*pressure.first, 0, 'f', 5).arg(*pressure.second, 0, 'f', 5)
         .arg(*std::max_element(selected.shearMagnitude.begin(), selected.shearMagnitude.end())));
 
+    if (selected.wallIterations)
+    {
+        double peak = 0;
+        for (const auto& u : selected.wallDisplacement)
+            peak = std::max(peak, u.norm());
+        summary->setText(summary->text() + tr("\nWall %1 mm, iterations %2, residual %3")
+            .arg(peak, 0, 'g', 4).arg(selected.wallIterations).arg(selected.wallResidual, 0, 'g', 3));
+    }
     const auto& cycle = frames.back().cycle;
     QString status = tr("One cycle only, periodicity unknown");
     if (cycle.relativeFlowError)
@@ -1105,7 +1175,9 @@ void SolidPages::showField()
     const bool fluid = index >= 2;
     const bool speed = index == 2;
     const int emId = field->currentData().toInt();
-    const bool averaged = pulse && index >= 5;
+    const bool averaged = pulse && index >= 5 && index <= 7;
+    const bool bloodCells = pulse && index >= 8 && index <= 9 && !frames.front().shearRate.empty();
+    const bool wallField = pulse && index >= 8 && !bloodCells;
     if (averaged)
         play->setChecked(false);
     const bool shear = !emId && (index == 4 || averaged);
@@ -1123,7 +1195,25 @@ void SolidPages::showField()
     {
         if (!pulse)
             play->setChecked(false);
-        if (shear)
+        if (wallField)
+        {
+            bio::MeshData solid;
+            solid.points = source.points;
+            solid.nodeIds = source.nodeIds;
+            for (std::size_t i = 0; i < source.cells.size(); ++i)
+                if (source.vessel.empty() || source.vessel[i].region == 2)
+                {
+                    solid.cells.push_back(source.cells[i]);
+                    solid.cellIds.push_back(source.cellIds[i]);
+                }
+            for (std::size_t i = 0; i < solid.points.size(); ++i)
+            {
+                solid.points[i] += selected.wallDisplacement.at(i);
+                data->InsertNextValue(selected.wallDisplacement[i].norm());
+            }
+            grid = bio::makeGrid(solid);
+        }
+        else if (shear)
         {
             // Render only the wetted surface. The caps have no wall shear value.
             vtkNew<vtkPolyData> surface;
@@ -1152,7 +1242,7 @@ void SolidPages::showField()
             for (double volts : em.potential)
                 data->InsertNextValue(volts * 1e6);
         }
-        else if (speed || emCells)
+        else if (speed || emCells || bloodCells)
         {
             // Each axial layer contains successive sectors. Expose the centreline
             // along mesh faces so the cut follows the tube after cage edits.
@@ -1187,7 +1277,9 @@ void SolidPages::showField()
                     continue;
                 half.cells.push_back(selected.lumen.cells[i]);
                 half.cellIds.push_back(selected.lumen.cellIds[i]);
-                if (emCells)
+                if (bloodCells)
+                    data->InsertNextValue(index == 8 ? selected.shearRate[i] : selected.apparentViscosity[i]);
+                else if (emCells)
                     data->InsertNextValue(cellValue(em, emId, i));
             }
             grid = bio::makeGrid(half);
@@ -1201,7 +1293,7 @@ void SolidPages::showField()
             for (double pressure : selected.pressure)
                 data->InsertNextValue(pressure);
         }
-        if (emCells)
+        if (emCells || bloodCells)
             grid->GetCellData()->SetScalars(data);
         else
             grid->GetPointData()->SetScalars(data);
@@ -1247,7 +1339,7 @@ void SolidPages::showField()
         else
             summary->setText(tr("Inlet flow (mL/min) %1").arg(selected.inletFlow));
         // Keep the same colour scale throughout playback, including reverse flow.
-        minimum = speed || shear ? 0 : selected.pressure.front();
+        minimum = speed || shear || bloodCells || wallField ? 0 : selected.pressure.front();
         if (averaged)
         {
             maximum = 0;
@@ -1259,7 +1351,17 @@ void SolidPages::showField()
         {
             if (averaged)
                 break;
-            if (speed)
+            if (bloodCells)
+            {
+                const auto& values = index == 8 ? sample.shearRate : sample.apparentViscosity;
+                maximum = std::max(maximum, *std::max_element(values.begin(), values.end()));
+            }
+            else if (wallField)
+            {
+                for (const auto& u : sample.wallDisplacement)
+                    maximum = std::max(maximum, u.norm());
+            }
+            else if (speed)
             {
                 for (const auto& u : sample.velocity)
                     maximum = std::max(maximum, u.norm());
@@ -1361,7 +1463,7 @@ void SolidPages::showField()
     }
     colors->AddRGBPoint(high, 0.92, 0.16, 0.08);
     mapper->SetLookupTable(colors);
-    mapper->SetScalarMode(stress || emCells ? VTK_SCALAR_MODE_USE_CELL_DATA : VTK_SCALAR_MODE_USE_POINT_DATA);
+    mapper->SetScalarMode(stress || emCells || bloodCells ? VTK_SCALAR_MODE_USE_CELL_DATA : VTK_SCALAR_MODE_USE_POINT_DATA);
     mapper->UseLookupTableScalarRangeOn();
     mapper->ScalarVisibilityOn();
     legend->SetPosition(emId ? 0.73 : 0.79, 0.12);
@@ -1372,6 +1474,10 @@ void SolidPages::showField()
         static const char* titles[] = {"", "Phi (uV)", "E (V/m)", "J (A/m2)", "F (N/m3)", "Q (W/m3)"};
         legend->SetTitle(titles[emId]);
     }
+    else if (bloodCells)
+        legend->SetTitle(index == 8 ? "Rate (1/s)" : "Mu (Pa s)");
+    else if (wallField)
+        legend->SetTitle("|u| (mm)");
     else if (averaged)
         legend->SetTitle(field->currentText().toUtf8().constData());
     else if (fluid)

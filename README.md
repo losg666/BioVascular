@@ -1,5 +1,7 @@
 # BioVascular
 
+[0.12 脉动流指南 · 非牛顿血液、瞬态双向流固耦合与真实算例](docs/Pulse12.md)
+
 [SimVascular 算例插件 · 导入 case.json、边界分色、RCR 与百万网格求解实测](docs/SimVascular.md)
 
 [求解器调试与参数设置报告（HTML）](docs/SolverTuning.html) · [逐面实测数据（CSV）](docs/SolverBenchmarks.csv)
@@ -13,7 +15,7 @@ An open-source workbench for patient-specific vascular biomechanics.
 
 BioVascular 从主动脉及其分支的四面体网格入手，研究一个具体问题：局部改变血管形状时，怎样让内部网格跟随变形，同时发现并阻止单元翻转？
 
-**当前进度 · 可运行原型**。支持四面体质量检查、交互式控制笼、直管局部收窄、多步撤销与重做、几何导出。启用 MFEM 后可在合成空心管及带区域和面标记的外部流固网格上进行均布内压、刚壁脉动血流、单向和双向流固耦合计算，并支持固定血流电磁计算、电磁流固三场耦合和磁场强度扫描。仅面向科研与教学，不用于临床诊断或治疗决策。
+**当前进度 · 可运行原型**。支持四面体质量检查、交互式控制笼、直管局部收窄、多步撤销与重做、几何导出。启用 MFEM 后可在合成空心管及带区域和面标记的外部流固网格上进行均布内压、牛顿或非牛顿脉动血流、单向和双向流固耦合计算，并支持固定血流电磁计算、电磁流固三场耦合和磁场强度扫描。仅面向科研与教学，不用于临床诊断或治疗决策。
 
 ![合成直管收窄后的质量分布](docs/tube.png)
 
@@ -105,7 +107,7 @@ ctest --test-dir build/core -C Release --output-on-failure
 
 在内置空心直管和分叉管上，入口可选正弦压力、[压力 CSV](docs/pressure/pressure09.csv) 或 [流量 CSV](docs/pressure/flow09.csv)。出口可分别选择固定压力或三元件 Windkessel（RCR）。结果页新增末周期 TAWSS、OSI、RRT 云图、端口周期误差、截面统计和 CSV 导出。详见[波形与 RCR 操作示例](docs/PressureGuide.md#rcr)。
 
-在 **计算 → 脉动流（刚性管壁）** 中设定平均入口压力、振幅、心率、最大步长、周期数和保存间隔。求解器从静止开始，对当前空心管逐步求解不可压 Navier–Stokes 方程。结果页可沿入口流量曲线查看各时刻的速度、压力和壁面剪切应力。操作见[指南第 9 节](docs/PressureGuide.md#pulse)。
+在 **计算 → 脉动流（默认刚壁）** 中设定平均入口压力、振幅、心率、最大步长、周期数和保存间隔。求解器从静止开始，对当前空心管逐步求解不可压 Navier–Stokes 方程。结果页可沿入口流量曲线查看各时刻的速度、压力和壁面剪切应力。操作见[指南第 9 节](docs/PressureGuide.md#pulse)。
 
 默认心率 75 次/分，每周期 0.8 s，保存 16 帧。首周期含启动效应。此模式固定管壁，不计算管壁位移和电磁反馈。双向流固和三场耦合仍为稳态。
 

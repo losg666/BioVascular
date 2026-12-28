@@ -263,6 +263,10 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>Invalid Carreau-Yasuda parameters</source><translation>请检查 Carreau-Yasuda 参数。零剪切黏度应不低于高剪切极限黏度。</translation></message>
+    <message><source>Dynamic coupling requires a solid wall and valid parameters</source><translation>动态耦合需要实体管壁和有效的管壁参数。</translation></message>
+    <message><source>Invalid wall displacement</source><translation>管壁位移无效。</translation></message>
+    <message><source>Dynamic wall did not converge at step %1</source><translation>第 %1 步管壁迭代未收敛。</translation></message>
     <message><source>Incomplete vessel tags</source><translation>VTU 须同时包含整数 RegionId 和四分量 FaceTags，每个四面体一行。</translation></message>
     <message><source>Invalid vessel region</source><translation>区域标记须为 1（流体）或 2（管壁）。</translation></message>
     <message><source>Invalid vessel interface or interior face</source><translation>内面或流固界面不匹配，请检查两侧标记和邻接单元。</translation></message>
@@ -649,6 +653,19 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Step %1, wall iteration %2, residual %3</source><translation>时间步 %1，管壁迭代 %2，残差 %3</translation></message>
+    <message><source>Dynamic wall</source><translation>动态管壁</translation></message>
+    <message><source>Zero shear (Pa s)</source><translation>零剪切黏度 (Pa·s)</translation></message>
+    <message><source>Time constant (s)</source><translation>时间常数 (s)</translation></message>
+    <message><source>Wall density (kg/m3)</source><translation>壁密度 (kg/m³)</translation></message>
+    <message><source>High-shear viscosity</source><translation>高剪切极限黏度</translation></message>
+    <message><source>Shear rate (1/s)</source><translation>剪切率 (1/s)</translation></message>
+    <message><source>Apparent viscosity (Pa s)</source><translation>表观黏度 (Pa·s)</translation></message>
+    <message><source>Wall displacement (mm)</source><translation>管壁位移 (mm)</translation></message>
+    <message><source>Moving mesh and elastic wall, initially at rest.</source><translation>动网格与弹性管壁，初始静止。</translation></message>
+    <message><source>
+Wall %1 mm, iterations %2, residual %3</source><translation>
+管壁峰值位移 %1 mm，迭代 %2 次，残差 %3</translation></message>
     <message>
         <source>Import SimVascular</source>
         <translation>导入 SimVascular</translation>
@@ -1000,8 +1017,8 @@ Flow rate (mL/min)   %1  -&gt;  %2</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>Pulsatile flow (rigid wall)</source>
-        <translation>脉动流（刚性管壁）</translation>
+        <source>Pulsatile flow</source>
+        <translation>脉动流</translation>
     </message>
     <message>
         <location line="+18"/>
