@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(BioVascular VERSION 0.12.0 LANGUAGES CXX)
+project(BioVascular VERSION 1.0.0 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
@@ -12,6 +12,7 @@ add_library(BioVascularCore STATIC
     core/MeshData.h
     core/SectionArea.h core/SectionArea.cpp
     core/TubeSample.h core/TubeSample.cpp
+    core/CenterlineVessel.h core/CenterlineVessel.cpp
     core/BranchSample.h core/BranchSample.cpp
     core/MeshValidation.h core/MeshValidation.cpp core/VesselMesh.h core/VesselMesh.cpp
     core/MeshQuality.h core/MeshQuality.cpp
@@ -48,6 +49,7 @@ if(BIOVASCULAR_BUILD_MFEM)
         message(FATAL_ERROR "BioVascular requires double precision MFEM")
     endif()
     add_library(BioVascularSolid STATIC solver/TubeElasticity.cpp solver/TubeElasticity.h
+        solver/TubeHyperelastic.cpp solver/TubeHyperelastic.h
         solver/TubeFlow.cpp solver/TubeFlow.h solver/PressureCycle.h solver/TubeCoupling.cpp solver/TubeCoupling.h
         solver/TubeElectromagnetics.cpp solver/TubeElectromagnetics.h)
     target_include_directories(BioVascularSolid PUBLIC solver)
@@ -97,6 +99,11 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     add_executable(BioVascular app/main.cpp)
     add_dependencies(BioVascular SimVascular)
     if(BIOVASCULAR_BUILD_MFEM)
+        add_library(PulseProject STATIC app/PulseProject.cpp app/PulseProject.h)
+        target_include_directories(PulseProject PUBLIC app)
+        target_link_libraries(PulseProject PUBLIC BioVascularSolid Qt${VTK_QT_VERSION}::Core)
+        add_executable(PulseWorker app/PulseWorker.cpp)
+        target_link_libraries(PulseWorker PRIVATE PulseProject)
         add_executable(CaseBenchmark tools/CaseBenchmark.cpp)
         target_link_libraries(CaseBenchmark PRIVATE BioVascularSolid BioVascularIO Qt${VTK_QT_VERSION}::Core)
         add_dependencies(CaseBenchmark SimVascular)
@@ -118,10 +125,11 @@ if(BIOVASCULAR_BUILD_DESKTOP)
     if(BIOVASCULAR_BUILD_MFEM)
         add_library(Multiphysics MODULE app/Workbench.h app/MultiphysicsPlugin.cpp
             app/SolidPages.cpp app/SolidPages.h app/SimulationControl.cpp app/PulseBoundary.cpp app/CasePage.cpp app/Translation.cpp
-            app/MagneticScan.cpp app/MagneticScan.h)
+            app/MagneticScan.cpp app/MagneticScan.h app/CenterlineEditor.cpp app/CenterlineEditor.h)
         set_target_properties(Multiphysics PROPERTIES AUTOMOC ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/workbenches")
-        target_link_libraries(Multiphysics PRIVATE BioVascularSolid BioVascularIO
+        add_dependencies(Multiphysics PulseWorker)
+        target_link_libraries(Multiphysics PRIVATE PulseProject BioVascularSolid BioVascularIO
             Qt${VTK_QT_VERSION}::Widgets ${VTK_LIBRARIES})
         vtk_module_autoinit(TARGETS Multiphysics MODULES ${VTK_LIBRARIES})
         add_dependencies(BioVascular Multiphysics)
@@ -161,6 +169,14 @@ if(BUILD_TESTING)
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>")
     endif()
     if(BIOVASCULAR_BUILD_DESKTOP)
+        if(BIOVASCULAR_BUILD_MFEM)
+            add_executable(ProjectTests tests/TestProject.cpp)
+            target_link_libraries(ProjectTests PRIVATE PulseProject GTest::gtest)
+            add_dependencies(ProjectTests PulseWorker)
+            add_test(NAME Project COMMAND ProjectTests)
+            set_tests_properties(Project PROPERTIES ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:mfem>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${VTK_QT_VERSION}::Core>")
+        endif()
         add_executable(CaseLoaderTests tests/TestCaseLoader.cpp)
         target_link_libraries(CaseLoaderTests PRIVATE BioVascularIO Qt${VTK_QT_VERSION}::Core GTest::gtest)
         add_dependencies(CaseLoaderTests SimVascular)

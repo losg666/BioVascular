@@ -5,6 +5,8 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLineEdit>
+#include <QLabel>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -17,6 +19,14 @@
 
 void SolidPages::createBoundaries(QFormLayout* form)
 {
+    arteryTable = new QTableWidget(0, 5);
+    arteryTable->setObjectName("arteries");
+    arteryTable->setHorizontalHeaderLabels({"1D", "L (mm)", "r (mm)", "c (m/s)", "N"});
+    arteryTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    arteryTable->setMinimumHeight(110);
+    form->addRow(new QLabel(tr("1D outlets (enable RCR first)")));
+    form->addRow(arteryTable);
+    connect(arteryTable, &QTableWidget::cellChanged, this, &SolidPages::invalidate);
     inletType = new QComboBox;
     inletType->setObjectName("inletType");
     inletType->addItems({tr("Sine pressure"), tr("CSV pressure (mmHg)"), tr("CSV flow (mL/min)")});
@@ -96,6 +106,17 @@ bio::PulseSettings SolidPages::pulseSettings() const
                 pulse.rcr[j] = bio::Windkessel{proximal[j]->value()*factor, distal[j]->value()*factor,
                                                compliance[j]->value()/factor};
     }
+    pulse.arteries.resize(arteryTable->rowCount());
+    for (int i = 0; i < arteryTable->rowCount(); ++i)
+    {
+        if (arteryTable->item(i,0)->checkState() != Qt::Checked)
+            continue;
+        if (i >= int(pulse.rcr.size()) || !pulse.rcr[i])
+            throw std::invalid_argument("1D artery requires a matching RCR outlet");
+        pulse.arteries[i] = bio::Artery{arteryTable->item(i,1)->text().toDouble()*1e-3,
+            arteryTable->item(i,2)->text().toDouble()*1e-3, arteryTable->item(i,3)->text().toDouble(),
+            arteryTable->item(i,4)->text().toInt()};
+    }
     if (!inletType->currentIndex())
         return pulse;
     if (inletType->currentIndex() == 3)
@@ -155,6 +176,13 @@ void SolidPages::exportPulse()
                 continue;
             out << "section," << frame.time << ',' << section.tag << ',' << section.area << ',' << section.flow
                 << ',' << section.pressure << ',' << frame.boundaryPressure[j] << ",,,,,,,,\n";
+        }
+        for (std::size_t j = 0; j < frame.arteries.size(); ++j)
+        {
+            const auto& line = frame.arteries[j];
+            for (std::size_t k = 0; k < line.pressure.size(); ++k)
+                out << "artery_" << k+1 << ',' << frame.time << ',' << frame.sections[j+1].tag
+                    << ",," << line.flow[k+1]*60e6 << ",," << (line.reference + line.pressure[k])/pascalsPerMmHg << ",,,,,,,,\n";
         }
     }
     const auto& last = frames.back();

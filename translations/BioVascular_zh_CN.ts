@@ -2,6 +2,32 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
+    <name>CenterlineEditor</name>
+    <message><source>Centerline vessel</source><translation>中心线血管</translation></message>
+    <message><source>Centerline points (x, y, z in mm), one point per line</source><translation>中心线控制点（x、y、z，单位 mm），每行一个点</translation></message>
+    <message><source>Lesions (center %, full width %, radius change %, optional angle in degrees), one per line. Positive change dilates the lumen.</source><translation>每行一处病变，依次填写中心位置 %、全宽 %、半径变化 %，偏心角度（°）可选。正值扩大管腔。</translation></message>
+    <message><source>Solve steady Stokes flow</source><translation>求解稳态 Stokes 血流</translation></message>
+    <message><source>Scan lesion line</source><translation>扫描病变行号</translation></message>
+    <message><source>Radius change multipliers</source><translation>半径变化倍数</translation></message>
+    <message><source>Pressure drop (mmHg)</source><translation>压差 (mmHg)</translation></message>
+    <message><source>Create vessel</source><translation>创建血管</translation></message>
+    <message><source>Run scan</source><translation>运行扫描</translation></message>
+    <message><source>Scanning vessel geometry</source><translation>正在扫描血管几何</translation></message>
+    <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>Vessel scan results</source><translation>血管扫描结果</translation></message>
+    <message><source>Multiplier</source><translation>倍数</translation></message>
+    <message><source>Radius change (%)</source><translation>半径变化 (%)</translation></message>
+    <message><source>Min area (mm²)</source><translation>最小面积 (mm²)</translation></message>
+    <message><source>Max area (mm²)</source><translation>最大面积 (mm²)</translation></message>
+    <message><source>Volume (mm³)</source><translation>体积 (mm³)</translation></message>
+    <message><source>Min scaled J</source><translation>最小缩放 J</translation></message>
+    <message><source>Flow (mL/min)</source><translation>流量 (mL/min)</translation></message>
+    <message><source>Status</source><translation>状态</translation></message>
+    <message><source>OK</source><translation>成功</translation></message>
+    <message><source>Export CSV</source><translation>导出 CSV</translation></message>
+    <message><source>Export vessel scan</source><translation>导出血管扫描结果</translation></message>
+</context>
+<context>
     <name>MagneticScan</name>
     <message>
         <location filename="../app/MagneticScan.cpp" line="+70"/>
@@ -263,6 +289,37 @@
 </context>
 <context>
     <name>MeshError</name>
+    <message><source>1D artery requires a matching RCR outlet</source><translation>请先启用对应出口的 RCR</translation></message>
+    <message><source>Invalid 1D artery</source><translation>1D 管段参数无效</translation></message>
+    <message><source>Invalid 1D coefficients</source><translation>1D 管段系数无效</translation></message>
+    <message><source>Invalid or incomplete pulse project</source><translation>脉动工程数据无效或不完整</translation></message>
+    <message><source>Unsupported pulse project version</source><translation>不支持该脉动工程版本</translation></message>
+    <message><source>Invalid batch settings or temporary directory</source><translation>批处理设置或临时目录无效</translation></message>
+    <message><source>Pulse worker failed</source><translation>脉动求解进程失败</translation></message>
+    <message><source>Cancelled</source><translation>已取消</translation></message>
+    <message><source>Project scenario limit reached</source><translation>工程最多支持 1024 个方案</translation></message>
+    <message><source>Invalid unloaded wall element</source><translation>无载管壁构形中存在无效单元</translation></message>
+    <message><source>Invalid deformation in hyperelastic wall</source><translation>超弹性管壁变形无效</translation></message>
+    <message><source>Hyperelastic wall tangent is singular</source><translation>超弹性管壁切线矩阵奇异</translation></message>
+    <message><source>Hyperelastic wall did not converge; residual / tolerance: %1</source><translation>超弹性管壁未收敛，残差与容差之比为 %1</translation></message>
+    <message><source>Invalid hyperelastic wall material or reference pressure</source><translation>超弹性壁材料或参考压力无效</translation></message>
+    <message><source>Hyperelastic wall needs a loaded lumen and fixed and free nodes</source><translation>超弹性管壁需要受载内壁，以及固定和自由节点</translation></message>
+    <message><source>Wall prestress initialization did not converge</source><translation>血管壁预应力初始化未收敛</translation></message>
+    <message><source>Invalid hyperelastic wall load</source><translation>超弹性管壁载荷无效</translation></message>
+    <message><source>Expected 2 to 128 centerline points and positive radius and thickness</source><translation>需要 2 至 128 个中心线点，且半径和壁厚均为正值</translation></message>
+    <message><source>Consecutive centerline points must be distinct and finite</source><translation>相邻中心线点必须互异且坐标有限</translation></message>
+    <message><source>Centerline contains an unresolved turn</source><translation>中心线存在无法离散的弯折</translation></message>
+    <message><source>Invalid lesion interval, radius change or angle</source><translation>病变区间、半径变化或偏心角无效</translation></message>
+    <message><source>Undefined centerline tangent</source><translation>中心线在截面处没有明确切向</translation></message>
+    <message><source>Centerline turns more than 90 degrees between sections</source><translation>中心线在相邻截面之间的转角超过 90°</translation></message>
+    <message><source>Overlapping lesions close the lumen</source><translation>重叠病变使管腔闭合</translation></message>
+    <message><source>Centerline or lesion parameters invert or degenerate a tetrahedron</source><translation>中心线或病变参数导致四面体翻转或退化</translation></message>
+    <message><source>Expected finite numeric values</source><translation>请输入有限数值</translation></message>
+    <message><source>Expected x, y, z on each centerline line</source><translation>每行中心线点需填写 x、y、z 三个坐标</translation></message>
+    <message><source>Expected center, width, radius change and optional angle on each lesion line</source><translation>每行病变需填写中心、全宽和半径变化，偏心角可选</translation></message>
+    <message><source>Select an existing lesion for the scan</source><translation>请选择已有病变进行扫描</translation></message>
+    <message><source>Scan multipliers must be nonnegative</source><translation>扫描倍数必须为非负数</translation></message>
+    <message><source>Enter 1 to 24 scan multipliers</source><translation>请输入 1 至 24 个扫描倍数</translation></message>
     <message><source>Invalid Carreau-Yasuda parameters</source><translation>请检查 Carreau-Yasuda 参数。零剪切黏度应不低于高剪切极限黏度。</translation></message>
     <message><source>Dynamic coupling requires a solid wall and valid parameters</source><translation>动态耦合需要实体管壁和有效的管壁参数。</translation></message>
     <message><source>Invalid wall displacement</source><translation>管壁位移无效。</translation></message>
@@ -653,6 +710,33 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>1D outlets (enable RCR first)</source><translation>1D 出口（先启用对应 RCR）</translation></message>
+    <message><source>
+1D %1: %2 mmHg, %3 mL/min</source><translation>
+1D 末端 %1：%2 mmHg，%3 mL/min</translation></message>
+    <message><source>Pulse project</source><translation>脉动工程</translation></message>
+    <message><source>Scenario</source><translation>方案</translation></message>
+    <message><source>Nodes</source><translation>节点数</translation></message>
+    <message><source>Outlet pressure (mmHg) / error</source><translation>出口压力 (mmHg) / 错误</translation></message>
+    <message><source>Concurrent workers</source><translation>并行进程数</translation></message>
+    <message><source>Open project</source><translation>打开工程</translation></message>
+    <message><source>Save as</source><translation>另存为</translation></message>
+    <message><source>Add current</source><translation>添加当前方案</translation></message>
+    <message><source>Copy and edit viscosity</source><translation>复制并调整黏度</translation></message>
+    <message><source>Rename</source><translation>重命名</translation></message>
+    <message><source>Remove</source><translation>删除方案</translation></message>
+    <message><source>Run all</source><translation>全部计算</translation></message>
+    <message><source>Discard unsaved scenarios?</source><translation>放弃未保存的方案和结果？</translation></message>
+    <message><source>Scenario %1</source><translation>方案 %1</translation></message>
+    <message><source> (copy)</source><translation>（副本）</translation></message>
+    <message><source>Completed %1 / %2</source><translation>已完成 %1 / %2</translation></message>
+    <message><source>Linear elastic</source><translation>线弹性</translation></message>
+    <message><source>Neo-Hookean</source><translation>Neo-Hookean 超弹性</translation></message>
+    <message><source>Wall material</source><translation>管壁材料</translation></message>
+    <message><source>Wall reference pressure</source><translation>血管壁参考压力</translation></message>
+    <message><source>Centerline vessel</source><translation>中心线血管</translation></message>
+    <message><source>Centerline vessel...</source><translation>中心线血管…</translation></message>
+    <message><source>Centerline %1 mm   Minimum lumen area %2 mm²</source><translation>中心线长 %1 mm   管腔最小面积 %2 mm²</translation></message>
     <message><source>Step %1, wall iteration %2, residual %3</source><translation>时间步 %1，管壁迭代 %2，残差 %3</translation></message>
     <message><source>Dynamic wall</source><translation>动态管壁</translation></message>
     <message><source>Zero shear (Pa s)</source><translation>零剪切黏度 (Pa·s)</translation></message>

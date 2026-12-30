@@ -45,12 +45,12 @@ MeshData makeTubeSample(std::size_t layers)
     return mesh;
 }
 
-MeshData makeHollowTube(double innerRadius, double thickness)
+MeshData makeHollowTube(double innerRadius, double thickness, std::size_t layers)
 {
-    if (!(innerRadius > 0 && thickness > 0) || !std::isfinite(innerRadius + thickness))
+    if (!(innerRadius > 0 && thickness > 0 && layers > 0) || !std::isfinite(innerRadius + thickness))
         throw std::invalid_argument("Expected positive finite radius and wall thickness");
 
-    constexpr std::size_t sectors = tubeSectors, layers = tubeLayers, stride = sectors * 3;
+    constexpr std::size_t sectors = tubeSectors, stride = sectors * 3;
     MeshData mesh;
     for (std::size_t k = 0; k <= layers; ++k)
     {
@@ -80,6 +80,61 @@ MeshData makeHollowTube(double innerRadius, double thickness)
                     mesh.cellIds.push_back(mesh.cells.size());
                 }
             }
+    return mesh;
+}
+
+MeshData makeTubeLumen(const MeshData& wall, std::size_t layers)
+{
+    constexpr std::size_t rings = tubeLumenRings, stride = 1 + rings * tubeSectors;
+    if (layers == 0 || wall.points.size() != (layers + 1) * tubeSectors * 3)
+        throw std::invalid_argument("Expected a generated hollow tube");
+
+    // Each concentric ring follows the edited inner contour. The outermost
+    // triangles use the same diagonal as the solid's inner boundary.
+    MeshData mesh;
+    for (std::size_t k = 0; k <= layers; ++k)
+    {
+        const auto start = 3 * k * tubeSectors;
+        Eigen::Vector3d center = Eigen::Vector3d::Zero();
+        for (std::size_t i = 0; i < tubeSectors; ++i)
+            center += wall.points[start + 3*i];
+        center /= tubeSectors;
+        // The fixed caps must remain exactly coplanar for boundary tagging.
+        // Averaging e.g. 0.006 m can shift the centre by a few ulps.
+        if (k == 0 || k == layers)
+            center.z() = wall.points[start].z();
+        mesh.points.push_back(center);
+        for (std::size_t r = 1; r <= rings; ++r)
+            for (std::size_t i = 0; i < tubeSectors; ++i)
+            {
+                const auto& p = wall.points[start + 3*i];
+                mesh.points.push_back(r == rings ? p : center + (p-center) * (double(r)/rings));
+            }
+    }
+    for (std::size_t k = 0; k < layers; ++k)
+        for (std::size_t i = 0; i < tubeSectors; ++i)
+        {
+            const auto c = k * stride;
+            auto a = c + 1 + i, b = c + 1 + (i+1)%tubeSectors;
+            mesh.cells.push_back({c, a, b, b+stride});
+            mesh.cells.push_back({c, a+stride, a, b+stride});
+            mesh.cells.push_back({c, c+stride, a+stride, b+stride});
+            for (std::size_t r = 1; r < rings; ++r, a += tubeSectors, b += tubeSectors)
+            {
+                const auto outer = a + tubeSectors;
+                const std::size_t ring[] = {outer, b+tubeSectors, b, b+stride, a+stride, outer+stride};
+                for (int t = 0; t < 6; ++t)
+                    mesh.cells.push_back({a, ring[t], ring[(t+1)%6], b+stride+tubeSectors});
+            }
+        }
+    for (std::size_t i = 0; i < mesh.points.size(); ++i)
+        mesh.nodeIds.push_back(i+1);
+    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
+    {
+        if (!(signedVolume(mesh.tetrahedron(i)) > 0))
+            throw std::invalid_argument("Inverted lumen element");
+        mesh.cellIds.push_back(i+1);
+    }
     return mesh;
 }
 }

@@ -493,6 +493,83 @@ TEST(Desktop, ImportedDomains)
     EXPECT_FALSE(ports->isVisible());
 }
 
+TEST(Desktop, CenterlineScanAndPrestressedWall)
+{
+    MainWindow window;
+    window.show();
+    window.findChild<QComboBox*>("modelType")->setCurrentIndex(2);
+    auto* open = window.findChild<QPushButton*>("openCenterline");
+    ASSERT_TRUE(open);
+    QTemporaryDir dir;
+    const QString path = dir.filePath("vessel.csv");
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    bool scanned = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* editor = window.findChild<QDialog*>("centerlineEditor");
+        editor->findChild<QSpinBox*>("vesselScanLesion")->setValue(2);
+        editor->findChild<QLineEdit*>("vesselScanScales")->setText("0, 1, 5");
+        editor->findChild<QCheckBox*>("vesselScanFlow")->setChecked(true);
+        QTimer watcher;
+        QObject::connect(&watcher, &QTimer::timeout, editor, [&] {
+            auto* table = editor->findChild<QTableWidget*>("vesselScanResults");
+            if (!table)
+                return;
+            watcher.stop();
+            auto* dialog = qobject_cast<QDialog*>(table->window());
+            EXPECT_EQ(table->rowCount(), 3);
+            if (table->rowCount() == 3)
+            {
+                EXPECT_GT(table->item(0, 6)->text().toDouble(), table->item(1, 6)->text().toDouble());
+                EXPECT_GT(table->item(1, 6)->text().toDouble(), 0);
+                EXPECT_TRUE(table->item(2, 6)->text().isEmpty());
+            }
+            QTimer::singleShot(100, dialog, [&, dialog] {
+                auto* file = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if (file)
+                {
+                    const QFileInfo destination(path);
+                    file->setDirectory(destination.absolutePath());
+                    auto* filename = file->findChild<QLineEdit*>("fileNameEdit");
+                    if (filename)
+                    {
+                        filename->setText(destination.fileName());
+                        static_cast<QDialog*>(file)->accept();
+                    }
+                }
+                dialog->reject();
+            });
+            scanned = true;
+            dialog->findChild<QPushButton*>("exportVesselScan")->click();
+        });
+        watcher.start(25);
+        editor->findChild<QPushButton*>("runVesselScan")->click();
+        editor->findChild<QPushButton*>("acceptCenterline")->click();
+        if (editor->isVisible())
+        {
+            ADD_FAILURE() << editor->findChild<QLabel*>("centerlineError")->text().toStdString();
+            editor->reject();
+        }
+    });
+    open->click();
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
+    ASSERT_TRUE(scanned);
+    QFile exported(path);
+    ASSERT_TRUE(exported.open(QIODevice::ReadOnly));
+    const auto csv = exported.readAll().trimmed().split('\n');
+    ASSERT_EQ(csv.size(), 4);
+    EXPECT_TRUE(csv[0].contains("min_area_mm2"));
+    EXPECT_TRUE(csv[3].startsWith("5,-175,,,,,,"));
+
+    auto* tabs = window.findChild<QTabWidget*>("workflow");
+    ASSERT_TRUE(tabs->isTabEnabled(2));
+    tabs->setCurrentIndex(2);
+    ASSERT_EQ(window.findChild<QComboBox*>("solveMode")->currentIndex(), 0);
+    window.findChild<QComboBox*>("wallMaterial")->setCurrentIndex(1);
+    window.findChild<QDoubleSpinBox*>("wallReferencePressure")->setValue(90);
+    window.findChild<QPushButton*>("runSolid")->click();
+    EXPECT_EQ(tabs->currentIndex(), 3) << window.findChild<QLabel*>("solveMessage")->text().toStdString();
+}
+
 TEST(Desktop, PulsatileFlow)
 {
     MainWindow window;
@@ -585,6 +662,10 @@ TEST(Desktop, PulsatileFlow)
     EXPECT_GT(wall[14].toDouble(), 0.01);
 
     window.findChild<QSpinBox*>("pulseCycles")->setValue(1);
+    auto* arteries = window.findChild<QTableWidget*>("arteries");
+    ASSERT_TRUE(arteries);
+    ASSERT_EQ(arteries->rowCount(),1);
+    arteries->item(0,0)->setCheckState(Qt::Checked);
     blood->setChecked(true);
     wallModel->setChecked(true);
     window.findChild<QPushButton*>("runSolid")->click();
@@ -597,6 +678,27 @@ TEST(Desktop, PulsatileFlow)
         QApplication::processEvents();
     }
     EXPECT_TRUE(summary->text().contains(QStringLiteral("管壁峰值位移")));
+    EXPECT_TRUE(summary->text().contains("1D"));
+    QTimer projectCheck;
+    bool added = false;
+    QObject::connect(&projectCheck,&QTimer::timeout,&window,[&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto* table = dialog->findChild<QTableWidget*>("scenarios");
+        if (table && !added)
+        {
+            added = true;
+            dialog->findChild<QPushButton*>("projectAction2")->click();
+            return;
+        }
+        EXPECT_TRUE(table && table->rowCount() == 1);
+        dialog->reject();
+    });
+    projectCheck.start(100);
+    window.findChild<QPushButton*>("pulseProject")->click();
+    projectCheck.stop();
+    EXPECT_TRUE(added);
     mode->setCurrentIndex(2);
     EXPECT_EQ(field->count(), 5);
 }

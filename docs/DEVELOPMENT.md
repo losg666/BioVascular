@@ -1,6 +1,8 @@
-# BioVascular 0.10 技术架构
+# BioVascular 1.0 技术架构
 
-[首页](../README.md) · [工作台插件开发](Workbench.md) · [操作指南](PressureGuide.md) · [开发路线](ROADMAP.md)
+[多尺度求解与脉动工程](PulseProject.md)介绍出口方程、工程格式和多进程执行。桌面单次求解和工程快照共用 SolidPages::configuredPulse，批处理通过 PulseWorker 调用同一个 bio::solvePulsatile。
+
+[首页](../README.md) · [工作台插件](Workbench.md) · [非线性管壁](Wall13.md) · [中心线血管](Centerline14.md) · [开发路线](ROADMAP.md)
 
 ## 从窗口看架构
 
@@ -17,7 +19,14 @@ flowchart TD
     PM -->|QPluginLoader 动态加载| Plugin["Multiphysics.dll"]
     Plugin -->|每个窗口创建一份| Pages["SolidPages · 计算与结果"]
     Pages --> Scan["MagneticScan · 曲线与 CSV"]
+    Pages --> Centerline["CenterlineEditor · 创建与病变扫描"]
+    Centerline --> Core
+    Centerline -->|可选刚壁 Stokes| Solver
     Pages --> Solver["BioVascularSolid · MFEM 求解"]
+    Pages --> Project["PulseProject · 方案与工程文件"]
+    Project -->|每个方案一个进程| Worker["PulseWorker.exe"]
+    Worker --> Solver
+    Solver -->|逐出口隐式耦合| Outlet["1D 弹性管与 0D RCR"]
     UI --> IO["BioVascularIO · VTK 网格转换"]
     Pages --> IO
     IO --> Core["BioVascularCore · MeshData 与几何算法"]
@@ -33,7 +42,7 @@ flowchart TD
 | Morph | Qt 动态插件 | [MorphPage](../app/MorphPage.cpp) 管理控制笼、轴约束、位移和截面积对比 |
 | BioVascularMorph | 静态库 | FFD 绑定、区域识别、局部收窄，供变形插件和测试使用 |
 | BioVascularIO | 静态库 | [VtkMesh](../io/VtkMesh.cpp) 读取文件，在核心网格与 VTK 显示数据之间转换 |
-| BioVascularCore | 静态库 | [MeshData](../core/MeshData.h)、质量检查、变形有效性检查和截面积计算，依赖 Eigen |
+| BioVascularCore | 静态库 | [MeshData](../core/MeshData.h)、质量检查、变形有效性检查、截面积计算和[中心线血管生成](../core/CenterlineVessel.cpp)，依赖 Eigen |
 | Multiphysics | Qt 动态插件 | [插件工厂](../app/MultiphysicsPlugin.cpp) 创建 [SolidPages](../app/SolidPages.cpp)，负责输入、单位转换、求解调度和结果显示 |
 | BioVascularSolid | 静态库 | [solver](../solver/) 实现结构、流体、电势和耦合求解，依赖核心库与双精度 MFEM，无 Qt 或 VTK 依赖 |
 
@@ -41,7 +50,7 @@ flowchart TD
 
 1. **载入几何**　主窗口通过 `installMesh` 替换当前网格，清理撤销历史并通知插件。内置实心直管启用轴向拉伸。插件创建空心管时通过 `replaceGeometry` 请求宿主替换网格，成功后保存原始几何并启用内压和耦合模式。内置空心直管和空心分叉管均支持这些模式。含 RegionId 与 FaceTags 的外部四面体网格按区域启用计算。无标记网格和实心分叉管仅供几何操作。
 2. **编辑网格**　变形插件校验形变后调用 `commitPoints`，主窗口处理撤销重做。插件只读访问 `current.volume`。撤销栈索引变化触发 `meshEdited`，清除失效结果。单纯切换页面会保留结果。
-3. **执行求解**　空心管编辑坐标用 mm，求解前转为 m，杨氏模量从 MPa 转为 Pa，压力从 mmHg 转为 Pa。`SolidPages::solve` 先算原始几何。当前坐标与原始坐标相同时复用结果，否则再算当前几何，供结果页对比。
+3. **执行求解**　空心管编辑坐标用 mm，求解前转为 m，杨氏模量从 MPa 转为 Pa，压力从 mmHg 转为 Pa。均布内压和稳态流固模式先求解原始几何，坐标变化后再求解当前几何。脉动流从当前网格启动，结果帧按物理时间保存。
 4. **查看结果**　`MainWindow::changePage` 通知工作台切换显示。结果页隐藏宿主模型，用独立的 VTK 对象显示场、色标和变形。离开结果页会停止播放并恢复宿主模型。显示倍率和动画不改变编辑网格、撤销记录或几何导出。
 
 ## 从界面到求解器
@@ -49,13 +58,30 @@ flowchart TD
 | 操作 | 主要调用路径 | 载荷与反馈 |
 | --- | --- | --- |
 | 实心直管拉伸 | `solve → solveTension` | 一端固定，另一端施加轴向面力 |
-| 空心管均布内压 | `solveGeometry → solvePressure` | 直接给内壁施压，无流体求解 |
-| 单向流固 | `solveStokes → solveWallPressure` | 仅传递压力，管壁位移不更新流体域 |
-| 双向流固 | `solveGeometry → solveCoupledTube` | 压力和剪切力加载管壁，位移更新流体域 |
+| 空心管均布内压 | `solveGeometry → solvePressure` 或 `HyperelasticWall::solve` | 直接给内壁施压，无流体求解 |
+| 单向流固 | `solveStokes → solveWallPressure` 或 `HyperelasticWall::solve` | 仅传递压力，管壁位移不更新流体域 |
+| 稳态双向流固 | `solveGeometry → solveCoupledTube` | 压力和剪切力加载线弹性管壁，位移更新流体域 |
 | 结果页固定血流电磁计算 | `solveElectric → electricForFlow → solveElectromagnetics` | 使用已有速度计算电磁场，不改变流速 |
 | 计算页电磁流固耦合 | `solveCoupledTube → solveNavierStokes → solveElectromagnetics` | 洛伦兹体力反馈给流体，流体再作用于管壁 |
 | 磁场强度扫描 | `scan → solveGeometry → MagneticScan` | 每个场强从同一份未加载的当前几何重新求解，以零场为基准，独立展示并可导出 CSV |
 | 刚壁脉动流 | `solve → solvePulse → solvePulsatile → solveFlow` | 在固定管腔上按时间推进，正弦压力或 CSV 压力/流量入口，固定压力或 RCR 出口 |
+| 瞬态双向流固 | `solvePulse → solvePulsatile → solveFlow → advanceWall` | 每个时间步迭代 ALE 流场和管壁，支持线弹性或 Neo-Hookean |
+| 中心线建模 | `createCenterlineModel → CenterlineEditor::createVessel → makeCenterlineVessel` | 生成带区域和边界标签的共节点流固网格 |
+| 病变幅值扫描 | `CenterlineEditor::scan → sweep → makeCenterlineVessel` | 每个幅值独立生成几何，按需调用 `solveNavierStokes` 的零密度 Stokes 路径 |
+
+### 0.12–0.13 动态 ALE 与非线性管壁
+
+`SolidPages::configuredPulse` 将界面参数转换为 SI 并构造 `DynamicWall`。每个时间步，[`advanceWall`](../solver/TubeFlow.cpp#L954) 从上一步收敛位移开始。`displacedMesh` 对共节点模型平滑延拓流体内部节点，合成直管与分叉模板从移动内壁重建管腔。流体动量方程用流速减网格速度作为 ALE 对流速度，移动壁面使用网格速度作为速度边界。
+
+流体将当前界面的压力和切向剪切传给管壁。管壁采用后向欧拉，预测量来自上一步位移和速度。`advanceWall` 按参考半径归一化最大位移修正量。每轮从同一份已接受的流体和 RCR 历史试算，收敛后提交与当前流场相配的网格和端口历史。
+
+选择 Neo-Hookean 且参考压力大于零时，[`HyperelasticWall`](../solver/TubeHyperelastic.cpp#L228) 先恢复无载管壁，使复载后回到输入几何。无载构形用于计算变形梯度，随动压力与剪切在当前构形积分，结果位移以输入几何为基准。动态求解每个工况初始化一次，之后复用该构形。静态页可显示 von Mises 应力，脉动页显示随时间变化的管壁位移与流场。
+
+### 0.14 中心线网格与扫描
+
+[`makeCenterlineVessel`](../core/CenterlineVessel.cpp#L90) 先生成直管的管腔和实体壁拓扑，配对共节点界面并写入 `MeshData::vessel`。随后沿三次 Hermite 中心线布置法向截面，根据弧长窗和截面方位调整半径，检查单元质量与边界连通性。区域 1 是流体，区域 2 是实体壁。面标记 1、10、2、3、4 分别对应入口、出口、实体端面、外壁和流固界面。网格进入桌面后复用带标签网格的求解路径。
+
+[`CenterlineEditor::scan`](../app/CenterlineEditor.cpp#L209) 以选定病变的半径变化倍数为自变量，保持其他输入一致。表格汇总法向截面积、管腔体积和最小缩放 Jacobian。启用血流时，在指定压差和黏度下求每组几何的刚壁 Stokes 入口流量。病变幅值是局部半径参数，截面积和流量由每个工况重新计算。
 
 ### 0.10 外部四面体网格
 
@@ -72,7 +98,7 @@ flowchart TD
 
 [PulseBoundary.cpp](../app/PulseBoundary.cpp) 读取一周期数据并转换到 SI。CSV 末行时间决定周期，入口在每个时间步末按相位做线性插值。指定流量时，以相同的 Oseen 矩阵分别求基础解和单位入口载荷响应，再按入口通量线性组合。入口施加的是总流量约束，不指定截面速度分布。
 
-每个 RCR 端口的电容相对压力从零开始。记 G = 1/(C/Δt + 1/R₂)，a = GC/Δt，外流为正，则 pᶜₙ₊₁ = a pᶜₙ + G Qₙ₊₁。边界压力等于参考压力加 pᶜₙ₊₁ + R₁Qₙ₊₁。OutletOperator 将 (R₁ + G) 对应的通量项隐式加入动量算子，按 R³/μ 无量纲化。各出口可独立启用。当前仍限定内置直管与双出口分叉拓扑。
+每个 RCR 端口的电容相对压力从零开始。记 G = 1/(C/Δt + 1/R₂)，a = GC/Δt，外流为正，则 pᶜₙ₊₁ = a pᶜₙ + G Qₙ₊₁。边界压力等于参考压力加 pᶜₙ₊₁ + R₁Qₙ₊₁。OutletOperator 将 (R₁ + G) 对应的通量项隐式加入动量算子，按 R³/μ 无量纲化。内置管和带标签模型的各出口均可独立启用。
 
 最后一帧的 cycle 保存末周期壁面统计和端口误差。对同一相位的端口采样，分别计算流量和压差的相邻周期差值 L² 范数，除以末周期对应范数（分母下限 1e−30）。入口减去第一出口参考压力，各出口减自身参考压力。两项都不超过 1% 才标记端口周期收敛，不自动提前终止。该判据不能证明速度场、WSS 或网格收敛。
 

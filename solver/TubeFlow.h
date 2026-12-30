@@ -43,6 +43,20 @@ struct DynamicWall
     double density = 1100, relaxation = 0.65, tolerance = 1e-6;
     int maxIterations = 20;
     MeshData reference;
+    bool hyperelastic = false;
+    double referencePressure = 0; // Pa, pressure sustaining the input geometry
+};
+
+struct Artery
+{
+    double length, radius, speed; // m, m, m/s
+    int cells;
+};
+
+struct ArteryState
+{
+    std::vector<double> flow, pressure; // face flows, downstream cell pressures relative to Pref
+    double capacitor = 0, reference = 0;
 };
 
 struct PulseSettings
@@ -58,6 +72,7 @@ struct PulseSettings
     int stepLimit = 0; // Benchmark prefix, preserving the original period and dt
     std::optional<CarreauYasuda> blood;
     std::optional<DynamicWall> wall;
+    std::vector<std::optional<Artery>> arteries;
 };
 
 struct Section
@@ -77,6 +92,7 @@ struct FlowResult
     double time = 0;
     std::vector<Section> sections; // inlet followed by outlets in ascending tag order
     std::vector<double> boundaryPressure;
+    std::vector<ArteryState> arteries;
     CycleAnalysis cycle; // final frame only
     MeshData lumen;
     std::vector<Eigen::Vector3d> velocity;

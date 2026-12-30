@@ -1,5 +1,6 @@
 #pragma once
 #include "Workbench.h"
+#include "PulseProject.h"
 #include <QCoreApplication>
 #include "TubeElectromagnetics.h"
 #include "TubeCoupling.h"
@@ -19,6 +20,7 @@ class QGroupBox;
 class QTableWidget;
 class QFormLayout;
 class SolveDialog;
+class CenterlineEditor;
 class QLineEdit;
 class QSpinBox;
 class QSlider;
@@ -54,6 +56,7 @@ private:
     std::vector<int> casePortIds;
     unsigned long pickObserver = 0;
     bool createHollowModel();
+    void createCenterlineModel();
     bool createVessel(bool branch, const QJsonObject& parameters) override;
     QJsonObject simulation(const QString& operation, const QJsonObject& parameters) override;
     bool solving = false;
@@ -74,7 +77,7 @@ private:
     void solve();
     static constexpr double pascalsPerMmHg = 133.322387415;
     void toDisplayUnits(bio::FlowResult& fluid) const;
-    QTableWidget* portTable;
+    QTableWidget *portTable, *arteryTable;
     bool fluidOnly = false;
     void configurePorts();
     void createBoundaries(QFormLayout* form);
@@ -87,6 +90,11 @@ private:
     QGroupBox* rcr[2];
     QDoubleSpinBox *proximal[2], *distal[2], *compliance[2];
     void solvePulse();
+    bio::PulseSettings configuredPulse() const;
+    void manageProject();
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    PulseProject project;
+    bool projectDirty = false;
     void drawPulse();
     QWidget* pulsePanel;
     QDoubleSpinBox *heartRate, *amplitude, *maxStep;
@@ -102,6 +110,8 @@ private:
     void advance();
 
     WorkbenchHost& host;
+    QStatusBar* status;
+    CenterlineEditor* centerlineEditor = nullptr;
     QComboBox *modelType, *profile;
     QDoubleSpinBox *radius, *thickness, *branchRadius, *branchAngle;
     bio::MeshData boundaryReference;
@@ -122,7 +132,9 @@ private:
     QLineEdit* strengths;
     QComboBox* mode;
     QGroupBox *bloodModel, *dynamicWall;
-    QDoubleSpinBox *zeroViscosity, *timeConstant, *powerIndex, *shape, *wallDensity;
+    QDoubleSpinBox *zeroViscosity, *timeConstant, *powerIndex, *shape, *wallDensity, *referencePressure;
+    QComboBox* wallMaterial;
+    QLabel *wallMaterialLabel, *referencePressureLabel;
     QDoubleSpinBox *outlet, *rightOutlet, *viscosity, *density;
     QLabel *outletLabel, *rightOutletLabel, *viscosityLabel, *densityLabel;
     QComboBox* geometry = nullptr;

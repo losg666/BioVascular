@@ -9,6 +9,7 @@
 ```text
 build/solid/Debug/
 ├── BioVascular.exe
+├── PulseWorker.exe    # 启用 MFEM 时部署在主程序旁，供脉动工程批量计算
 ├── loaders/
 │   └── SimVascular.dll
 └── workbenches/
@@ -44,7 +45,7 @@ build/solid/Debug/
 | `previewPoints` / `cancelPreview` | 用完整坐标数组和活动节点索引更新显示副本，取消时从已提交网格恢复 |
 | `commitPoints` | 插件先校验单元质量，再提交同拓扑的新坐标。宿主保存撤销步骤并刷新质量统计 |
 | `WorkbenchHost::replaceGeometry` | 将新网格、标题和截面积显示格式交给宿主。用户取消替换时返回 false，插件应保留原有状态 |
-| `meshReplaced(MeshOrigin origin)` | 重置与旧文档相关的状态。来源区分实心直管、分叉算例和其他网格。空心管由插件在替换成功后另行配置 |
+| `meshReplaced(MeshOrigin origin)` | 重置与旧文档相关的状态。来源区分实心直管、分叉算例和其他网格。内置空心管模板替换成功后由插件配置。中心线血管携带区域和面标记，经此回调启用相应的求解模式 |
 | `meshEdited()` | 响应撤销栈索引变化，让旧计算结果失效。不要把普通视口重绘当成编辑 |
 | `activatePage(int page)` | 所有工作台都会收到切页通知。离开自己的结果页时隐藏对象并停止播放。任一工作台返回 true 时，主窗口会隐藏默认网格模型 |
 
@@ -58,4 +59,4 @@ build/solid/Debug/
 ctest --test-dir build/solid -C Debug -R "^Desktop$" --output-on-failure
 ```
 
-[桌面测试](../tests/TestDesktop.cpp) 中的 `WorkbenchPerWindow` 检查多窗口隔离及未启用 MFEM 的桌面构建。带插件构建还覆盖计算页、结果页、双向耦合和磁场扫描。新增页面时应检查现有测试对页数和顺序的断言。
+[桌面测试](../tests/TestDesktop.cpp) 中的 `WorkbenchPerWindow` 检查多窗口隔离及未启用 MFEM 的桌面构建。启用 MFEM 后还覆盖计算页、结果页、双向耦合和磁场扫描。`CenterlineScanAndPrestressedWall` 覆盖中心线血管创建、扫描表格、CSV 导出和预应力求解。新增页面时应检查现有测试对页数和顺序的断言。

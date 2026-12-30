@@ -1,4 +1,6 @@
 #include "TubeElasticity.h"
+#include "TubeHyperelastic.h"
+#include "CenterlineVessel.h"
 #include "TubeFlow.h"
 #include "TubeElectromagnetics.h"
 #include "TubeCoupling.h"
@@ -208,6 +210,42 @@ TEST(Flow, FlowDrivenWindkessel)
     EXPECT_NEAR(prefix.back().boundaryPressure[1],frames[1].boundaryPressure[1],1e-9);
     EXPECT_TRUE(prefix.back().cycle.tawss.empty());
     pulse.rcr[0]->compliance = 0;
+    EXPECT_THROW(bio::solvePulsatile(wall, 0, 1, 1, 1, pulse), std::invalid_argument);
+}
+
+TEST(Flow, MultiscaleOutlet)
+{
+    const auto wall = bio::makeHollowBranch(1, 0.7, 0.2, 75);
+    bio::PulseSettings pulse{60, 0, 0.25, 1, 1};
+    pulse.prescribeFlow = true;
+    pulse.waveform = {{0, 0.01}, {0.5, 0.03}, {1, 0.01}};
+    pulse.rcr[0] = bio::Windkessel{1, 2, 0.125};
+    pulse.rcr[1] = bio::Windkessel{20, 2, 0.125};
+    const auto baseline = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    const double area = std::acos(-1.0);
+    pulse.arteries = {bio::Artery{4,1,4,4}};
+    const auto frames = bio::solvePulsatile(wall, 0, 1, 1, 1, pulse);
+    ASSERT_EQ(frames.size(), 4);
+    EXPECT_LT(frames.front().leftFlow, baseline.front().leftFlow);
+    bio::ArteryState old{std::vector<double>(5), std::vector<double>(4)};
+    for (const auto& f : frames)
+    {
+        const auto& s = f.arteries.at(0);
+        ASSERT_EQ(s.flow.size(), 5);
+        ASSERT_EQ(s.pressure.size(), 4);
+        EXPECT_NEAR(s.flow.front(), f.leftFlow, 1e-10);
+        EXPECT_NEAR(f.leftFlow + f.rightFlow, f.inletFlow, 1e-7);
+        for (int i = 0; i < 4; ++i)
+        {
+            const double p = i ? s.pressure[i-1] : f.boundaryPressure[1]-1;
+            EXPECT_NEAR(p-s.pressure[i], (8*s.flow[i]+4*(s.flow[i]-old.flow[i]))/area, 1e-9);
+            EXPECT_NEAR(s.flow[i]-s.flow[i+1], area/4*(s.pressure[i]-old.pressure[i]), 1e-9);
+        }
+        EXPECT_NEAR(s.pressure.back(), s.flow.back()+s.capacitor, 1e-9);
+        EXPECT_NEAR(s.capacitor, 0.5*old.capacitor+s.flow.back(), 1e-9);
+        old = s;
+    }
+    pulse.arteries[0]->cells = 0;
     EXPECT_THROW(bio::solvePulsatile(wall, 0, 1, 1, 1, pulse), std::invalid_argument);
 }
 
@@ -456,4 +494,70 @@ TEST(PulseMaterial, MovingWall)
     EXPECT_GT(peak, 0);
     pulse.wall->maxIterations = 1;
     EXPECT_THROW(bio::solvePulsatile(tube, 2, 1, 1, 1, pulse), std::runtime_error);
+}
+
+TEST(HyperelasticWall, SmallLoadAndPrestress)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    std::vector<double> pressure(tube.points.size(), 0.1);
+    bio::HyperelasticWall unloaded(tube, tube, 1, 1000, 0.3);
+    const auto linear = bio::solvePressure(tube, 1, 1000, 0.3, 0.1);
+    const auto small = unloaded.solve(pressure);
+    EXPECT_NEAR(small.peaks()[0], linear.peaks()[0], 0.002*linear.peaks()[0]);
+    EXPECT_NEAR(small.peaks()[1], linear.peaks()[1], 0.002*linear.peaks()[1]);
+
+    pressure.assign(pressure.size(), 20);
+    const auto inflated = unloaded.solve(pressure);
+    EXPECT_GT(inflated.peaks()[0], 0.05);
+    bio::HyperelasticWall loaded(tube, tube, 1, 1000, 0.3, 20);
+    const auto balanced = loaded.solve(pressure);
+    EXPECT_LT(balanced.peaks()[0], 1e-8);
+    EXPECT_GT(balanced.peaks()[1], 20);
+    pressure.assign(pressure.size(), 0);
+    const auto relaxed = loaded.solve(pressure);
+    EXPECT_GT(relaxed.peaks()[0], 0.05);
+    EXPECT_LT(relaxed.peaks()[1], 1e-6);
+}
+
+TEST(HyperelasticWall, CoupledTimeRefinement)
+{
+    const auto tube = bio::makeHollowTube(1, 0.2);
+    bio::PulseSettings pulse;
+    pulse.wall = bio::DynamicWall{1, 10000, 0.3, 100};
+    pulse.wall->hyperelastic = true;
+    pulse.wall->referencePressure = 1;
+    pulse.wall->tolerance = 1e-8;
+    pulse.wall->maxIterations = 35;
+    pulse.amplitude = 0.1;
+    std::array<double, 3> radial{};
+    for (int i = 0; i < 3; ++i)
+    {
+        pulse.maxStep = 0.05 / (1 << i);
+        pulse.stepLimit = 1 << i;
+        const auto frames = bio::solvePulsatile(tube, 1, 1, 1, 1, pulse);
+        const auto& frame = frames.back();
+        EXPECT_NEAR(frame.time, 0.05, 1e-12);
+        EXPECT_LE(frame.wallResidual, pulse.wall->tolerance);
+        const auto wallNode = 8 * 3 * bio::tubeSectors;
+        const auto fluidNode = 9 * (1 + 4 * bio::tubeSectors) - bio::tubeSectors;
+        EXPECT_NEAR((frame.lumen.points[fluidNode] - tube.points[wallNode] - frame.wallDisplacement[wallNode]).norm(), 0, 1e-12);
+        EXPECT_NEAR((frame.velocity[fluidNode] - frame.wallVelocity[wallNode]).norm(), 0, 1e-7);
+        radial[i] = frame.wallDisplacement[wallNode].x();
+    }
+    EXPECT_LT(std::abs(radial[2]-radial[1]), std::abs(radial[1]-radial[0]))
+        << radial[0] << ", " << radial[1] << ", " << radial[2];
+}
+
+TEST(Flow, CenterlineStenosisReducesSteadyFlow)
+{
+    const bio::Positions path{{0, 0, 0}, {0.4e-3, 0, 3e-3}, {0.8e-3, 0.4e-3, 6e-3}};
+    std::vector<bio::VesselLesion> lesions{{0.3, 0.24, 0.35}, {0.68, 0.22, 0, 0}, {0.82, 0.22, -0.2, 2}};
+    const auto wide = bio::makeCenterlineVessel(path, 1e-3, 0.2e-3, lesions);
+    const auto first = bio::solveStokes(wide.mesh, 133.322387415, 0, 0.0035);
+    lesions[1].radiusChange = -0.35;
+    const auto narrow = bio::makeCenterlineVessel(path, 1e-3, 0.2e-3, lesions);
+    const auto second = bio::solveStokes(narrow.mesh, 133.322387415, 0, 0.0035);
+    EXPECT_GT(first.inletFlow, second.inletFlow);
+    EXPECT_GT(second.inletFlow, 0);
+    EXPECT_NEAR(second.outletFlow, second.inletFlow, 1e-5*second.inletFlow);
 }

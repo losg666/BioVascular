@@ -29,10 +29,17 @@
 #include <QLabel>
 #include <QPushButton>
 #include "MagneticScan.h"
+#include "TubeHyperelastic.h"
+#include "CenterlineEditor.h"
 #include <QDialog>
+#include <QCloseEvent>
+#include <QInputDialog>
+#include <QFileDialog>
+#include <QMessageBox>
 #include <limits>
 #include <QLineEdit>
 #include <QScrollArea>
+#include <QStatusBar>
 #include <future>
 #include <QVBoxLayout>
 #include <QTabWidget>
@@ -52,7 +59,7 @@
 static constexpr int pulseMode = 4;
 
 SolidPages::SolidPages(const WorkbenchContext& context)
-    : host(context.host), tabs(context.tabs), source(context.mesh), renderer(context.renderer)
+    : host(context.host), status(context.status), tabs(context.tabs), source(context.mesh), renderer(context.renderer)
 {
     modelType = context.modelType;
     modelType->addItems({tr("Hollow straight tube"), tr("Hollow bifurcation")});
@@ -93,13 +100,18 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     branchAngle->setSuffix("°");
     branchAngle->setValue(75);
     tube->addRow(tr("Angle between branches"), branchAngle);
+    auto* centerline = new QPushButton(tr("Centerline vessel..."));
+    centerline->setObjectName("openCenterline");
+    tube->addRow(centerline);
+    connect(centerline, &QPushButton::clicked, this, &SolidPages::createCenterlineModel);
     context.meshTools->addWidget(parameters);
     connect(modelType, qOverload<int>(&QComboBox::currentIndexChanged), this,
-            [this, parameters, tube, radiusLabel](int index) {
+            [this, parameters, tube, radiusLabel, centerline](int index) {
         const bool branch = index == 3;
         parameters->setVisible(index == 2 || branch);
         radiusLabel->setText(branch ? tr("Trunk inner radius") : tr("Inner radius"));
         profile->setVisible(!branch);
+        centerline->setVisible(!branch);
         tube->labelForField(profile)->setVisible(!branch);
         for (auto* field : {branchRadius, branchAngle})
         {
@@ -181,6 +193,17 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     traction->setDecimals(3);
     inputs->addRow(tr("Young's modulus"), young);
     inputs->addRow(tr("Poisson ratio"), poisson);
+    wallMaterial = new QComboBox;
+    wallMaterial->setObjectName("wallMaterial");
+    wallMaterial->addItems({tr("Linear elastic"), tr("Neo-Hookean")});
+    wallMaterialLabel = new QLabel(tr("Wall material"));
+    inputs->addRow(wallMaterialLabel, wallMaterial);
+    referencePressure = new QDoubleSpinBox;
+    referencePressure->setObjectName("wallReferencePressure");
+    referencePressure->setRange(0, 1e6);
+    referencePressure->setSuffix(" mmHg");
+    referencePressureLabel = new QLabel(tr("Wall reference pressure"));
+    inputs->addRow(referencePressureLabel, referencePressure);
     clamp = new QComboBox;
     clamp->addItems({tr("Inlet (min Z)"), tr("Outlet (max Z)")});
     clampLabel = new QLabel(tr("Fixed XYZ"));
@@ -287,6 +310,11 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     auto* wallInputs = new QFormLayout(dynamicWall);
     wallInputs->addRow(tr("Wall density (kg/m3)"), wallDensity);
     createBoundaries(pulseInputs);
+    tabs->window()->installEventFilter(this);
+    auto* projects = new QPushButton(tr("Pulse project"));
+    projects->setObjectName("pulseProject");
+    pulseInputs->addRow(projects);
+    connect(projects,&QPushButton::clicked,this,&SolidPages::manageProject);
     panel->addWidget(pulsePanel);
     magneticPanel = new QWidget;
     auto* magneticInputs = new QFormLayout(magneticPanel);
@@ -442,8 +470,9 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     for (auto* input : {cycles, saveEvery})
         connect(input, qOverload<int>(&QSpinBox::valueChanged), this, &SolidPages::invalidate);
     connect(dynamicWall, &QGroupBox::toggled, this, &SolidPages::updateMode);
+    connect(wallMaterial, qOverload<int>(&QComboBox::currentIndexChanged), this, &SolidPages::updateMode);
     connect(bloodModel, &QGroupBox::toggled, this, &SolidPages::updateMode);
-    for (auto* input : {zeroViscosity, timeConstant, powerIndex, shape, wallDensity,
+    for (auto* input : {zeroViscosity, timeConstant, powerIndex, shape, wallDensity, referencePressure,
                         young, poisson, heartRate, amplitude, maxStep, traction, outlet, rightOutlet, viscosity, density, sigma, magneticX, magneticY, magneticZ})
         connect(input, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &SolidPages::invalidate);
     invalidate();
@@ -507,6 +536,22 @@ bool SolidPages::createHollowModel()
     return true;
 }
 
+void SolidPages::createCenterlineModel()
+{
+    if (!centerlineEditor)
+        centerlineEditor = new CenterlineEditor(tabs);
+    centerlineEditor->setDimensions(radius->value(), thickness->value(), viscosity->value());
+    if (centerlineEditor->exec() != QDialog::Accepted)
+        return;
+    auto vessel = centerlineEditor->takeVessel();
+    if (host.replaceGeometry(std::move(vessel.mesh), tr("Centerline vessel"), QStringLiteral("%1 mm²")))
+    {
+        const auto min = std::ranges::min_element(vessel.sections, {}, &bio::VesselSection::area);
+        status->showMessage(tr("Centerline %1 mm   Minimum lumen area %2 mm²")
+            .arg(vessel.length, 0, 'g', 5).arg(min->area, 0, 'g', 5));
+    }
+}
+
 void SolidPages::meshReplaced(MeshOrigin origin)
 {
     for (auto& boundary : boundaries)
@@ -558,6 +603,17 @@ void SolidPages::configurePorts()
     items->item(3)->setEnabled(!fluidOnly);
     mode->setItemText(1, fluidOnly ? tr("Rigid Stokes") : tr("Stokes + wall elasticity"));
     mode->setItemText(2, fluidOnly ? tr("Rigid Navier-Stokes") : tr("Two-way Navier-Stokes"));
+    QSignalBlocker lineBlocker(arteryTable);
+    arteryTable->setRowCount(tags.empty() ? (source.branchPorts.empty() ? 1 : 2) : int(tags.size()));
+    for (int i = 0; i < arteryTable->rowCount(); ++i)
+    {
+        arteryTable->setVerticalHeaderItem(i, new QTableWidgetItem(QString::number(tags.empty() ? i+1 : tags[i])));
+        const QString defaults[] = {"", "100", "2", "5", "16"};
+        for (int j = 0; j < 5; ++j)
+            arteryTable->setItem(i,j,new QTableWidgetItem(defaults[j]));
+        arteryTable->item(i,0)->setCheckState(Qt::Unchecked);
+        arteryTable->item(i,0)->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+    }
     QSignalBlocker blocker(portTable);
     portTable->setRowCount(int(tags.size()));
     for (int i = 0; i < int(tags.size()); ++i)
@@ -585,6 +641,8 @@ void SolidPages::configure(double innerRadius)
         poisson->setValue(innerRadius > 0 ? 0.45 : 0.3);
     }
     initialRadius = innerRadius;
+    wallMaterial->setCurrentIndex(0);
+    referencePressure->setValue(0);
     dynamicWall->setChecked(false);
     bloodModel->setChecked(false);
     configurePorts();
@@ -628,6 +686,13 @@ void SolidPages::updateMode()
     geometry->setVisible(isHollow() && !pulse && !fluidOnly);
     dynamicWall->setEnabled(!fluidOnly);
     const bool elastic = !fluidOnly && (!pulse || dynamicWall->isChecked());
+    const bool materialAvailable = isHollow() && elastic && (pulse || mode->currentIndex() <= 1);
+    const bool nonlinear = materialAvailable && wallMaterial->currentIndex() == 1;
+    poisson->setMinimum(nonlinear ? 0 : -0.99);
+    wallMaterial->setVisible(materialAvailable);
+    wallMaterialLabel->setVisible(materialAvailable);
+    referencePressure->setVisible(nonlinear);
+    referencePressureLabel->setVisible(nonlinear);
     young->setEnabled(elastic);
     poisson->setEnabled(elastic);
     viscosityLabel->setText(pulse && bloodModel->isChecked() ? tr("High-shear viscosity") : tr("Dynamic viscosity"));
@@ -847,9 +912,16 @@ bio::CoupledResult SolidPages::solveGeometry(const bio::MeshData& mesh, const bi
     else if (mode->currentIndex() == 1)
     {
         solved.flow = bio::solveStokes(mesh, inletPa, outletPa, viscosity->value());
-        solved.wall = bio::solveWallPressure(mesh, radius, modulus, poisson->value(),
-                                             solved.flow.wallPressure, reference);
+        if (wallMaterial->currentIndex() == 1)
+            solved.wall = bio::HyperelasticWall(mesh, reference, radius, modulus, poisson->value(),
+                referencePressure->value()*pascalsPerMmHg).solve(solved.flow.wallPressure);
+        else
+            solved.wall = bio::solveWallPressure(mesh, radius, modulus, poisson->value(),
+                                                 solved.flow.wallPressure, reference);
     }
+    else if (wallMaterial->currentIndex() == 1)
+        solved.wall = bio::HyperelasticWall(mesh, reference, radius, modulus, poisson->value(),
+            referencePressure->value()*pascalsPerMmHg).solve(std::vector<double>(mesh.points.size(), inletPa));
     else
         solved.wall = bio::solvePressure(mesh, radius, modulus, poisson->value(), inletPa, &reference);
 
@@ -927,7 +999,163 @@ void SolidPages::scan()
     results->open();
 }
 
-void SolidPages::solvePulse()
+bool SolidPages::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Close && projectDirty &&
+        QMessageBox::question(tabs,tr("Pulse project"),tr("Discard unsaved scenarios?"),
+                              QMessageBox::Yes | QMessageBox::No,QMessageBox::No) != QMessageBox::Yes)
+    {
+        event->ignore();
+        return true;
+    }
+    return QObject::eventFilter(watched,event);
+}
+
+void SolidPages::manageProject()
+{
+    QDialog dialog(tabs);
+    dialog.setWindowTitle(tr("Pulse project"));
+    dialog.resize(890,420);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* bar = new QHBoxLayout;
+    layout->addLayout(bar);
+    auto* table = new QTableWidget(0,7);
+    table->setObjectName("scenarios");
+    table->setHorizontalHeaderLabels({tr("Scenario"), tr("Nodes"), "μ (Pa s)", "t (s)",
+        "Q (mL/min)", "WSS (Pa)", tr("Outlet pressure (mmHg) / error")});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    layout->addWidget(table);
+    auto* batch = new QHBoxLayout;
+    layout->addLayout(batch);
+    batch->addWidget(new QLabel(tr("Concurrent workers")));
+    auto* workers = new QSpinBox;
+    workers->setRange(1,32);
+    workers->setValue(2);
+    batch->addWidget(workers);
+    batch->addStretch();
+    enum Action { Open, Save, Add, Copy, Rename, Remove, Run };
+    const QStringList actions{tr("Open project"),tr("Save as"),tr("Add current"),tr("Copy and edit viscosity"),
+                              tr("Rename"),tr("Remove"),tr("Run all")};
+    for (int i = 0; i < actions.size(); ++i)
+    {
+        auto* button = new QPushButton(actions[i]);
+        button->setObjectName(QString("projectAction%1").arg(i));
+        (i == Run ? batch : bar)->addWidget(button);
+        connect(button,&QPushButton::clicked,&dialog,[&dialog,i] { dialog.done(i+1); });
+    }
+    int row = 0;
+    for (;;)
+    {
+        table->setRowCount(int(project.size()));
+        for (int i = 0; i < int(project.size()); ++i)
+        {
+            const auto& item = project[i];
+            QStringList cells{item.name,QString::number(item.mesh.points.size()),QString::number(item.viscosity),
+                               {},{},{},translatedError(item.error.toStdString())};
+            if (!item.result.empty())
+            {
+                cells[3] = QString::number(item.result[0]);
+                cells[4] = QString::number(item.result[1]*60e6);
+                cells[5] = QString::number(item.result[2]);
+                QStringList values;
+                for (std::size_t j = 3; j < item.result.size(); ++j)
+                    values << QString::number(item.result[j]/pascalsPerMmHg,'g',9);
+                cells[6] = values.join(", ");
+            }
+            for (int j = 0; j < cells.size(); ++j)
+                table->setItem(i,j,new QTableWidgetItem(cells[j]));
+        }
+        if (!project.empty())
+            table->selectRow(std::min(row,int(project.size())-1));
+        const int action = dialog.exec()-1;
+        if (action < 0)
+            return;
+        row = table->currentRow();
+        try
+        {
+            if (action == Open)
+            {
+                const auto path = QFileDialog::getOpenFileName(tabs,actions[Open],{},"BioVascular (*.bvp)");
+                if (path.isEmpty()) continue;
+                if (projectDirty && QMessageBox::question(tabs,actions[Open],tr("Discard unsaved scenarios?")) != QMessageBox::Yes)
+                    continue;
+                project = loadProject(path);
+                row = 0;
+                projectDirty = false;
+                continue;
+            }
+            if (action == Save)
+            {
+                const auto path = QFileDialog::getSaveFileName(tabs,actions[Save],"pulse.bvp","BioVascular (*.bvp)");
+                if (!path.isEmpty())
+                {
+                    saveProject(path,project);
+                    projectDirty = false;
+                }
+                continue;
+            }
+            if ((action == Add || action == Copy) && project.size() >= 1024)
+                throw std::runtime_error("Project scenario limit reached");
+            if (action == Add)
+            {
+                if (source.points.empty()) throw std::invalid_argument("Empty tetrahedral mesh");
+                row = int(project.size());
+                project.push_back({tr("Scenario %1").arg(row+1),inMetres(source),traction->value()*pascalsPerMmHg,
+                                   viscosity->value(),density->value(),outletPressures(),configuredPulse()});
+            }
+            else if (row < 0 || row >= int(project.size()))
+                continue;
+            else if (action == Remove)
+                project.erase(project.begin()+row);
+            else if (action == Rename)
+            {
+                const auto name = QInputDialog::getText(tabs,actions[Rename],tr("Scenario"),QLineEdit::Normal,
+                                                       project[row].name).trimmed();
+                if (name.isEmpty()) continue;
+                project[row].name = name;
+            }
+            else if (action == Copy)
+            {
+                bool ok = false;
+                const double mu = QInputDialog::getDouble(tabs,actions[Copy],"μ (Pa s)",project[row].viscosity,
+                                                         1e-9,1e6,9,&ok);
+                if (!ok) continue;
+                auto copy = project[row];
+                copy.name += tr(" (copy)");
+                copy.viscosity = mu;
+                copy.result.clear();
+                copy.error.clear();
+                row = int(project.size());
+                project.push_back(std::move(copy));
+            }
+            else if (action == Run)
+            {
+                QScopedValueRollback<bool> guard(solving,true);
+                SolveDialog progress(tabs);
+                bio::SolveProgress state;
+                progress.show();
+                auto task = std::async(std::launch::async,runProject,std::ref(project),workers->value(),std::ref(state));
+                while (task.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready)
+                {
+                    QCoreApplication::processEvents();
+                    state.cancelled = progress.cancelled;
+                    progress.label->setText(tr("Completed %1 / %2").arg(state.timeStep.load()).arg(project.size()));
+                }
+                task.get();
+            }
+            projectDirty = true;
+        }
+        catch (const std::exception& e)
+        {
+            QMessageBox::warning(tabs,dialog.windowTitle(),translatedError(e.what()));
+        }
+    }
+}
+
+bio::PulseSettings SolidPages::configuredPulse() const
 {
     auto pulse = pulseSettings();
     if (bloodModel->isChecked())
@@ -937,7 +1165,15 @@ void SolidPages::solvePulse()
     {
         pulse.wall = bio::DynamicWall{initialRadius*1e-3, young->value()*1e6, poisson->value(), wallDensity->value()};
         pulse.wall->reference = inMetres(boundaryReference);
+        pulse.wall->hyperelastic = wallMaterial->currentIndex() == 1;
+        pulse.wall->referencePressure = referencePressure->value()*pascalsPerMmHg;
     }
+    return pulse;
+}
+
+void SolidPages::solvePulse()
+{
+    const auto pulse = configuredPulse();
     SolveDialog progress(tabs);
     bio::SolveProgress state;
     progress.show();
@@ -974,6 +1210,15 @@ void SolidPages::drawPulse()
         .arg(selected.inletFlow).arg(*pressure.first, 0, 'f', 5).arg(*pressure.second, 0, 'f', 5)
         .arg(*std::max_element(selected.shearMagnitude.begin(), selected.shearMagnitude.end())));
 
+    for (std::size_t j = 0; j < selected.arteries.size(); ++j)
+    {
+        const auto& line = selected.arteries[j];
+        if (!line.pressure.empty())
+            summary->setText(summary->text() + tr("\n1D %1: %2 mmHg, %3 mL/min")
+                .arg(arteryTable->verticalHeaderItem(int(j))->text())
+                .arg((line.reference+line.pressure.back())/pascalsPerMmHg,0,'g',5)
+                .arg(line.flow.back()*60e6,0,'g',5));
+    }
     if (selected.wallIterations)
     {
         double peak = 0;

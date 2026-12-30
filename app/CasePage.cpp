@@ -111,6 +111,7 @@ void SolidPages::loadCase(const QString& path)
             int row = face.tag-10;
             casePortIds[row+1] = it.key();
             const double factor = pascalsPerMmHg*1e6;
+            arteryTable->verticalHeaderItem(row)->setText(QString::number(it.key()));
             portTable->verticalHeaderItem(row)->setText(QString::number(it.key()));
             portTable->verticalHeaderItem(row)->setToolTip(face.name);
             portTable->item(row,0)->setText(QString::number(face.pd/pascalsPerMmHg,'g',16));

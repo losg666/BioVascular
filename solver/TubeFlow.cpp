@@ -1,4 +1,5 @@
 #include "TubeFlow.h"
+#include "TubeHyperelastic.h"
 #include "MeshValidation.h"
 #include "VesselMesh.h"
 #include "TubeElectromagnetics.h"
@@ -19,63 +20,7 @@ namespace bio
 {
 namespace
 {
-constexpr std::size_t rings = 4, stride = 1 + rings * tubeSectors;
-
-MeshData makeLumen(const MeshData& wall)
-{
-    if (!wall.branchPorts.empty())
-        return makeBranchLumen(wall);
-    if (wall.points.size() != (tubeLayers + 1) * tubeSectors * 3)
-        throw std::invalid_argument("Expected a generated hollow tube");
-
-    // Each concentric ring follows the edited inner contour. The outermost
-    // triangles use the same diagonal as the solid's inner boundary.
-    MeshData mesh;
-    for (std::size_t k = 0; k <= tubeLayers; ++k)
-    {
-        const auto start = 3 * k * tubeSectors;
-        Eigen::Vector3d center = Eigen::Vector3d::Zero();
-        for (std::size_t i = 0; i < tubeSectors; ++i)
-            center += wall.points[start + 3*i];
-        center /= tubeSectors;
-        // The fixed caps must remain exactly coplanar for boundary tagging.
-        // Averaging e.g. 0.006 m can shift the centre by a few ulps.
-        if (k == 0 || k == tubeLayers)
-            center.z() = wall.points[start].z();
-        mesh.points.push_back(center);
-        for (std::size_t r = 1; r <= rings; ++r)
-            for (std::size_t i = 0; i < tubeSectors; ++i)
-            {
-                const auto& p = wall.points[start + 3*i];
-                mesh.points.push_back(r == rings ? p : center + (p-center) * (double(r)/rings));
-            }
-    }
-    for (std::size_t k = 0; k < tubeLayers; ++k)
-        for (std::size_t i = 0; i < tubeSectors; ++i)
-        {
-            const auto c = k * stride;
-            auto a = c + 1 + i, b = c + 1 + (i+1)%tubeSectors;
-            mesh.cells.push_back({c, a, b, b+stride});
-            mesh.cells.push_back({c, a+stride, a, b+stride});
-            mesh.cells.push_back({c, c+stride, a+stride, b+stride});
-            for (std::size_t r = 1; r < rings; ++r, a += tubeSectors, b += tubeSectors)
-            {
-                const auto outer = a + tubeSectors;
-                const std::size_t ring[] = {outer, b+tubeSectors, b, b+stride, a+stride, outer+stride};
-                for (int t = 0; t < 6; ++t)
-                    mesh.cells.push_back({a, ring[t], ring[(t+1)%6], b+stride+tubeSectors});
-            }
-        }
-    for (std::size_t i = 0; i < mesh.points.size(); ++i)
-        mesh.nodeIds.push_back(i+1);
-    for (std::size_t i = 0; i < mesh.cells.size(); ++i)
-    {
-        if (!(signedVolume(mesh.tetrahedron(i)) > 0))
-            throw std::invalid_argument("Inverted lumen element");
-        mesh.cellIds.push_back(i+1);
-    }
-    return mesh;
-}
+constexpr std::size_t stride = 1 + tubeLumenRings * tubeSectors;
 
 // Static condensation of the MINI velocity bubble b = L0 L1 L2 L3.
 // On a tetrahedron mean(b)=1/840 and mean(|grad b|^2)=24 sum(|grad Li|^2)/9!.
@@ -255,6 +200,41 @@ struct PortLoad
         return sum;
     }
     double history = 0, decay = 0, gain = 0, impedance = 0;
+    double terminal = 0, storage = 0, inertia = 0, resistance = 0, offset = 0;
+    std::vector<double> slope, intercept;
+
+    // Eliminate staggered continuity and momentum equations from RCR to 3D.
+    // At each face the downstream load is p = offset + impedance * q.
+    void prepare(const ArteryState& state)
+    {
+        impedance = terminal;
+        offset = decay * history;
+        for (int i = int(slope.size())-1; i >= 0; --i)
+        {
+            const double divisor = 1 + storage*impedance;
+            slope[i] = impedance/divisor;
+            intercept[i] = offset/divisor + slope[i]*storage*state.pressure[i];
+            impedance = slope[i] + resistance + inertia;
+            offset = intercept[i] - inertia*state.flow[i];
+        }
+    }
+
+    void advance(ArteryState& state, double q)
+    {
+        for (std::size_t i = 0; i < slope.size(); ++i)
+        {
+            const double p = intercept[i] + slope[i]*q;
+            state.flow[i] = q;
+            q -= storage*(p - state.pressure[i]);
+            state.pressure[i] = p;
+        }
+        history = decay*history + gain*q;
+        if (!slope.empty())
+        {
+            state.flow.back() = q;
+            state.capacitor = history;
+        }
+    }
 };
 
 // Each RCR adds one rank-one term. Apply the Sherman-Morrison correction
@@ -330,6 +310,7 @@ struct MovingStep
     int step;
     const FlowResult& old;
     std::vector<double> history;
+    const HyperelasticWall* hyperelastic = nullptr;
 };
 
 static FlowResult advanceWall(const MeshData& wall, double inlet, const OutletPressures& outlets,
@@ -435,7 +416,7 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     }
     else
     {
-        result.lumen = makeLumen(wall);
+        result.lumen = wall.branchPorts.empty() ? makeTubeLumen(wall) : makeBranchLumen(wall);
         wallNodes.assign(result.lumen.points.size(), wall.points.size());
         for (std::size_t i = 0; i < wall.points.size()/3; ++i)
         {
@@ -524,7 +505,14 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
         result.velocity.assign(result.lumen.points.size(), Eigen::Vector3d::Zero());
         result.wallDisplacement.assign(wall.points.size(), Eigen::Vector3d::Zero());
         result.wallVelocity = result.wallDisplacement;
-        MovingStep state{1, result, std::vector<double>(tags.size())};
+        std::unique_ptr<HyperelasticWall> hyperelastic;
+        if (material.hyperelastic)
+        {
+            const auto& reference = material.reference.points.empty() ? wall : material.reference;
+            hyperelastic = std::make_unique<HyperelasticWall>(wall, reference, material.radius,
+                material.young, material.poisson, material.referencePressure);
+        }
+        MovingStep state{1, result, std::vector<double>(tags.size()), hyperelastic.get()};
         for (int t = 1; t <= steps; ++t)
         {
             state.step = t;
@@ -564,6 +552,11 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     force.AddBoundaryIntegrator(new mfem::VectorBoundaryFluxLFIntegrator(one, -1), entry);
     force.Assemble();
     std::vector<PortLoad> ports(tags.size());
+    result.arteries.resize(tags.size());
+    if (pulse)
+        for (std::size_t j = 0; j < pulse->arteries.size(); ++j)
+            if (pulse->arteries[j] && (j >= tags.size() || j >= pulse->rcr.size() || !pulse->rcr[j]))
+                throw std::invalid_argument("1D artery requires a matching RCR outlet");
     const double conductance = length*length*length/viscosity;
     mfem::Vector prescribed(v.GetVSize());
     prescribed = 0.0;
@@ -591,7 +584,28 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
                 port.history = motion->history[j];
             port.gain = 1 / (c/dt + 1/r2);
             port.decay = port.gain * (c/dt);
-            port.impedance = r1 + port.gain;
+            port.terminal = r1 + port.gain;
+            if (j < pulse->arteries.size() && pulse->arteries[j])
+            {
+                const auto [l,r,c0,n] = *pulse->arteries[j];
+                if (!(l > 0 && r > 0 && c0 > 0 && std::isfinite(l+r+c0) && n >= 1 && n <= 1024))
+                    throw std::invalid_argument("Invalid 1D artery");
+                const double area = std::acos(-1.0)*r*r, dx = l/n;
+                port.storage = area*dx/(density*c0*c0*dt);
+                port.inertia = density*dx/(area*dt);
+                port.resistance = 8*viscosity*dx/(area*r*r);
+                if (!(port.storage > 0 && port.inertia > 0 && std::isfinite(port.storage+port.inertia+port.resistance)))
+                    throw std::invalid_argument("Invalid 1D coefficients");
+                port.slope.resize(n);
+                port.intercept.resize(n);
+                auto& state = result.arteries[j];
+                if (motion && motion->step > 1)
+                    state = motion->old.arteries.at(j);
+                state.reference = pressures[j];
+                state.pressure.resize(n);
+                state.flow.resize(n+1);
+            }
+            port.prepare(result.arteries[j]);
             for (int i = 0; i < load.Size(); ++i)
                 if (load[i] != 0)
                     port.entries.emplace_back(i,load[i]);
@@ -712,9 +726,15 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             auto& load = rhs.GetBlock(0);
             load.Set(drop / pressureScale, force);
             load += prescribed;
-            for (const auto& port : ports)
+            for (std::size_t j = 0; j < ports.size(); ++j)
+            {
+                auto& port = ports[j];
                 if (port.impedance > 0)
-                    port.add(load,port.decay * port.history / pressureScale);
+                {
+                    port.prepare(result.arteries[j]);
+                    port.add(load,port.offset / pressureScale);
+                }
+            }
             // Backward Euler on P1 velocity. Reuse the scalar mass matrix for
             // each component of the previous time level, with no slip at walls.
             const int n = mesh.GetNV();
@@ -867,8 +887,8 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
             {
                 auto& port = ports[j];
                 const double flux = result.sections[j+1].flow;
-                result.boundaryPressure[j+1] = pressures[j] + port.decay*port.history + port.impedance*flux;
-                port.history = port.decay*port.history + port.gain*flux;
+                result.boundaryPressure[j+1] = pressures[j] + port.offset + port.impedance*flux;
+                port.advance(result.arteries[j], flux);
                 if (motion)
                     motion->history[j] = port.history;
             }
@@ -951,8 +971,8 @@ static FlowResult advanceWall(const MeshData& wall, double inlet, const OutletPr
         auto frames = solveFlow(moved, inlet, outlets, viscosity, density, {}, progress, &pulse, &trial);
         auto& flow = frames.front();
         iterations += flow.iterations;
-        const auto solid = solveWallPressure(wall, m.radius, m.young, m.poisson,
-                                             flow.wallPressure, reference, flow.wallShear, &mass);
+        const auto solid = motion.hyperelastic ? motion.hyperelastic->solve(flow.wallPressure, flow.wallShear, &mass, guess)
+            : solveWallPressure(wall, m.radius, m.young, m.poisson, flow.wallPressure, reference, flow.wallShear, &mass);
         double residual = 0;
         for (std::size_t i = 0; i < guess.size(); ++i)
         {

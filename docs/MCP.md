@@ -47,7 +47,8 @@ codex -c "mcp_servers.biovascular.url='http://127.0.0.1:8765/mcp'" -c "mcp_serve
 - `solid_tube` 使用固定样例，支持 `tension`，载荷用 `traction_mpa`。实心算例约定长度为 mm，应力和模量为 MPa。`solid_branch` 仅支持建模与网格检查。
 - `hollow_tube`、`hollow_branch` 支持 `pressure`、`stokes_fsi` 和 `two_way_fsi`。均布内压只使用入口压力。空心模型应力输出为 kPa，位移为 mm，速度为 cm/s，流量为 mL/min。
 - 求解调用同步返回当前几何的结果摘要，桌面切到结果页。双向耦合期间可以通过独立请求查询迭代进度，也可在桌面取消。其他同步计算期间请求可能排队。客户端超时不会自动取消求解。
-- 修改模型或求解输入后请重新计算。外部网格求解、脉动、电磁、Morph 操作和截图未开放。
+- 修改模型或求解输入后请重新计算。外部网格求解、脉动、电磁、Morph 操作和截图未开放。1.0 的 [1D 出口、脉动工程与并行复算](PulseProject.md)从桌面计算页操作，当前 MCP 工具无法创建或运行这些方案。
+- 中心线建模、病变扫描以及管壁本构和参考压力的选择从桌面操作。对 MCP 支持的内置空心模型，`pressure` 和 `stokes_fsi` 沿用当前桌面管壁设置。通过 `create_vessel` 重新创建模型会恢复线弹性和零参考压力。见[管壁操作](Wall13.md)和[中心线操作](Centerline14.md)。
 
 ## 协议与测试
 

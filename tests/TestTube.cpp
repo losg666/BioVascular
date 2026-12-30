@@ -6,6 +6,8 @@
 #include "TubeSample.h"
 #include "MeshValidation.h"
 #include "MeshQuality.h"
+#include "CenterlineVessel.h"
+#include "VesselMesh.h"
 #include <gtest/gtest.h>
 #include <numbers>
 #include <map>
@@ -55,6 +57,46 @@ TEST(Branch, HollowJunction)
         EXPECT_EQ(exposed, 3 * 24 * 2 * (12 + 2));
     }
     EXPECT_THROW(bio::makeHollowBranch(1, 0, 0.2, 60), std::invalid_argument);
+}
+
+TEST(CenterlineVessel, StraightVolumeAndTaggedInterface)
+{
+    const auto tube = bio::makeCenterlineVessel({{0, 0, 0}, {3, 4, 0}}, 1, 0.2, {});
+    EXPECT_NEAR(tube.length, 5, 1e-12);
+    const double area = bio::tubeSectors*std::sin(2*std::numbers::pi/bio::tubeSectors)/2;
+    EXPECT_NEAR(tube.lumenVolume, area*5, 1e-10);
+    EXPECT_NEAR(bio::inletRadius(tube.mesh), std::sqrt(area/std::numbers::pi), 1e-12);
+    EXPECT_EQ(bio::outletTags(tube.mesh), std::vector<int>{10});
+    EXPECT_TRUE(bio::hasSolid(tube.mesh));
+    EXPECT_EQ(bio::validateVessel(tube.mesh), "");
+    EXPECT_GT(tube.minimumJacobian, 0);
+}
+
+TEST(CenterlineVessel, MultipleLesionsAndReproducibility)
+{
+    const bio::Positions path{{0, 0, 0}, {0.4, 0, 3}, {0.8, 0.4, 6}};
+    const std::vector<bio::VesselLesion> lesions{{0.3, 0.24, 0.35}, {0.68, 0.22, -0.35, 0}, {0.82, 0.22, -0.2, 2}};
+    const auto tube = bio::makeCenterlineVessel(path, 1, 0.2, lesions);
+    const auto repeat = bio::makeCenterlineVessel(path, 1, 0.2, lesions);
+    EXPECT_EQ(tube.mesh.points, repeat.mesh.points);
+    EXPECT_EQ(tube.mesh.vessel, repeat.mesh.vessel);
+    const double area = tube.sections.front().area;
+    double dilation = 0, stenosis = 0;
+    for (std::size_t k = 0; k < tube.sections.size(); ++k)
+    {
+        const auto& section = tube.sections[k];
+        for (std::size_t j = 0; j < bio::tubeSectors; ++j)
+            EXPECT_NEAR((tube.mesh.points[3*(k*bio::tubeSectors+j)]-section.center).dot(section.tangent), 0, 1e-12);
+        if (std::abs(section.fraction-0.3) < 1e-12)
+            dilation = section.area;
+        if (std::abs(section.fraction-0.68) < 1e-12)
+            stenosis = section.area;
+    }
+    EXPECT_NEAR(dilation/area, 1.35*1.35, 1e-12);
+    EXPECT_GT(stenosis/area, 0.65*0.65);
+    EXPECT_LT(stenosis/area, 1);
+    EXPECT_THROW(bio::makeCenterlineVessel(path, 1, 0.2, {{0.5, 0.5, -0.6}, {0.5, 0.5, -0.6}}), std::invalid_argument);
+    EXPECT_THROW(bio::makeCenterlineVessel({{0,0,0}, {0,0,0}}, 1, 0.2, {}), std::invalid_argument);
 }
 
 TEST(Tube, ConformingPrisms)

@@ -1,8 +1,50 @@
-# 0.1 原型验收记录
+# BioVascular 版本验收记录
+
+## 1.0 与 0.15 版本验收
+
+Windows x64、VS2026 Release、Qt 5.14.2、双精度 MFEM。全量构建成功，CTest **27/27 通过**，用时 175.59 s。Solid 内部 21 项通过。Desktop 内部 20 项通过，未配置 BIOVASCULAR_CASE_0159，跳过 Desktop.SimVascularCase。未验证真实血管的全周期多尺度精度或并行加速比。
+
+[操作、方程与模型边界](PulseProject.md)
+
+| 用例 | 核对内容 |
+| --- | --- |
+| [Flow.MultiscaleOutlet](../tests/TestSolid.cpp#L216) | 固定入口流量波形，比较仅用 RCR 和左支串联四段弹性管的流量分配。四个时间步逐段检查动量、储血、末端压力和电容递推，绝对容差 10⁻⁹，分支总流量容差 10⁻⁷。拒绝零分段。 |
+| [Project.RestoreAndCompareWorkers](../tests/TestProject.cpp#L8) | 文件回读保留大于 2⁵³ 的节点编号、连接关系及分段数。两个方案分别使用一个和两个独立进程复算并逐值比较末帧摘要。另加负黏度方案检查失败隔离。拒绝未知版本和截断文件。 |
+| [Desktop.PulsatileFlow](../tests/TestDesktop.cpp#L573) | 脉动 CSV、RCR、1D、非牛顿与动态壁面组合求解，检查末端显示和将当前工况加入工程。 |
+
+复现命令（已有启用桌面和 MFEM 的 VS2026 构建目录）
+
+```powershell
+cmake --build build/solid --config Release --target ALL_BUILD --parallel 5
+ctest --test-dir build/solid -C Release -j 3 --output-on-failure
+```
+
+## 0.14 版本验收
+
+Windows x64、VS2026 Release、Qt 5.14.2、VTK 9.6，启用双精度 MFEM 和桌面测试。最终运行 **26/26 项 CTest 通过**，总用时约 175 s。`Solid` 和 `Desktop` 各自包含多项子测试。
+
+| 检查项 | 通过条件 | 回归入口 |
+| --- | --- | --- |
+| 0.12 动态流固耦合 | 流体界面与壁面具有相同的节点位置和速度，位移修正量达到耦合容差 | [`PulseMaterial.MovingWall`](../tests/TestSolid.cpp#L474) |
+| 0.13 超弹性小载荷与预应力 | 小载荷下峰值位移和应力与线弹性相对差在 0.2% 内。参考压力复载时峰值位移小于 10⁻⁸（模型长度单位）且应力为正，卸载后应力接近零 | [`HyperelasticWall.SmallLoadAndPrestress`](../tests/TestSolid.cpp#L499) |
+| 0.13 瞬态时间步加密 | 使用同一合成直管，在 0.05 s 比较步长 0.05、0.025、0.0125 s 的径向位移，同时检查流固界面的坐标和速度 | [`HyperelasticWall.CoupledTimeRefinement`](../tests/TestSolid.cpp#L522) |
+| 0.14 中心线几何 | 校核直管管腔体积、端口与界面标签、法向截面、病变面积和重复生成的坐标一致性，拒绝使管腔闭合的组合 | [`CenterlineVessel` 测试](../tests/TestTube.cpp#L62) |
+| 0.14 稳态流量与桌面流程 | 同一压差下验证狭窄使刚壁 Stokes 流量降低，并核对出入口流量。桌面测试覆盖扫描、失败行、CSV 导出与生成血管上的预应力求解 | [`Flow.CenterlineStenosisReducesSteadyFlow`](../tests/TestSolid.cpp#L551) · [`Desktop.CenterlineScanAndPrestressedWall`](../tests/TestDesktop.cpp#L496) |
+
+在项目根目录，使用按 README 配置了 `BIOVASCULAR_BUILD_MFEM=ON` 和 `BIOVASCULAR_TEST_DESKTOP=ON` 的构建目录复现。
+
+```powershell
+cmake --build build/solid --config Release --target BioVascularTests SolidTests BioVascular DesktopTests BioVascularIOTests CaseLoaderTests -- /m:1 /nr:false
+ctest --test-dir build/solid -C Release --output-on-failure -j 2
+```
+
+新版管壁和中心线回归使用合成血管。时间步加密在固定空间网格上比较位移。全局管段相交需另行检查。[0.12 真实流体网格试算](Pulse12.md#真实模型复测)记录的是刚壁启动阶段。
+
+## 0.1 原型验收记录（历史）
 
 2026-12-17 · Windows x64 · VS2026 / MSVC 19.52 · Qt 5.14.2 · VTK 9.6 · Eigen 3.4.0
 
-## 两个合成算例
+### 两个合成算例
 
 坐标使用无量纲模型单位。按 [README](../README.md) 中的步骤载入样例，质量下限设为 0，收窄幅度设为 25%，每个算例只提交一次。原始数据由 [直管生成器](../core/TubeSample.cpp) 和 [分支生成器](../core/BranchSample.cpp) 生成。
 
@@ -15,7 +57,7 @@
 - 分叉管的左、右支各有 539 个区间内节点。左支编辑后导出再读入，主干、右支和端面坐标逐点一致，全局 ID 和连接表一致。
 - 在已收窄的直管上尝试 100% 收窄，检测到退化后保留之前的有效坐标和连接表。手动控制笼测试将质量下限设为 1，从同一个控制点拖动，验证拒绝后没有新增撤销记录。下限恢复为 0 后再次拖动可以提交、撤销。
 
-## 核心算法基准
+### 核心算法基准
 
 Intel Core i5-13500，Release x64。每档按目标节点数调整直管长度，轴向步长固定为 0.375，横截面与直管样例一致。仅收窄中间四分之一长度，半径最大缩小 25%。每个规模独立启动进程，预热一次，取连续 11 次预览的中位数。表中范围来自两次独立运行。
 
@@ -29,7 +71,7 @@ Intel Core i5-13500，Release x64。每档按目标节点数调整直管长度�
 
 预览只计已绑定节点的坐标更新。质量校验单独计时。数据不含 VTK 渲染、文件读写、撤销记录、整网格质量统计或桌面端提交耗时，不能推算完整界面帧率。此算例只增加轴向层数，尚未覆盖复杂分支或真实影像网格。
 
-### 复现
+#### 复现
 
 ```powershell
 cmake -S . -B build/core -G "Visual Studio 18 2026" -A x64 -DBIOVASCULAR_BUILD_DESKTOP=OFF -DBIOVASCULAR_BUILD_BENCHMARK=ON
@@ -42,6 +84,6 @@ foreach ($n in 100000,1000000,5000000) {
 
 桌面测试按 [构建说明](../README.md#构建与测试) 启用 BIOVASCULAR_TEST_DESKTOP。此次完整回归使用进程级 `_LINK_=/INCREMENTAL:NO`，避免本机 VS2026 在静态库增添源文件后偶发的 LNK1235。未改变系统设置。
 
-## 适用边界
+### 适用边界
 
 原型仅验证合成网格与小型文件往返。VTU 导出仅保存几何、连接和 ID。收窄轴平行于 Z，未跟随中心线。质量保护只检查单元退化、方向和指定下限，不能排除远距离自交。没有临床验证。
