@@ -1,31 +1,87 @@
 # BioVascular
 
-[1.1 项目驾驶舱 · 直管精度、收敛曲线、模块状态与源码](docs/Dashboard.html)
+**血管建模与多物理场仿真工作台 · v1.1.0**
 
-[1.0 脉动工程 · 多尺度出口、并行复算与方案对比](docs/PulseProject.md)
+C++20 · Qt · VTK · MFEM · [MIT](LICENSE)
 
-[0.14 中心线血管 · 扩张、偏心狭窄与参数扫描](docs/Centerline14.md)
+一段血管收窄后，两条分支的流量会怎样变化？管壁又会怎样变形？BioVascular 可以从合成直管、分叉管或外部四面体网格出发，编辑几何、检查网格质量，再重新求解并比较速度、压力、壁面剪切应力和管壁位移。
 
-[0.13 非线性管壁 · 超弹性、大变形与参考压力预应力](docs/Wall13.md)
+**仅供科研与教学，不用于临床诊断或治疗决策。**
 
-[0.12 脉动流指南 · 非牛顿血液、瞬态双向流固耦合与真实算例](docs/Pulse12.md)
+[构建与测试](#构建与测试) · [复算脉动工程](#复算脉动工程) · [图文操作指南](docs/PressureGuide.md) · [架构与求解调用链](docs/DEVELOPMENT.md) · [开发路线](docs/ROADMAP.md)
 
-[SimVascular 算例插件 · 导入 case.json、边界分色、RCR 与百万网格求解实测](docs/SimVascular.md)
+![分叉管电磁流固耦合后的速度剖面与分流量](docs/pressure/branch-speed.png)
 
-[求解器调试与参数设置报告（HTML）](docs/SolverTuning.html) · [逐面实测数据（CSV）](docs/SolverBenchmarks.csv)
+## 1.1 求解精度验证
 
-[本机 MCP 插件的启动、连接和求解示例](docs/MCP.md)
+固定壁直管的两组测试分别改变空间网格和时间步长。三档分辨率下，流量误差均逐档下降。
 
-[0.10 操作指南 · 外部网格、多出口、流固界面、电磁流固三场耦合与磁场扫描](docs/PressureGuide.md)
+| 算例与指标 | 粗 | 中 | 细 |
+| --- | ---: | ---: | ---: |
+| [Poiseuille 稳态流](tests/TestSolid.cpp#L119) · 流体四面体数 | 864 | 8,064 | 69,120 |
+| 入口流量相对解析解的误差 | 13.60% | 3.65% | **0.93%** |
+| [Womersley 脉动流](tests/TestSolid.cpp#L140) · 每周期步数 | 8 | 16 | 32 |
+| 后半周期流量的归一化均方根误差 | 11.87% | 7.14% | **4.53%** |
 
-**面向患者个体化血管模型的开源生物力学工作台**  
-An open-source workbench for patient-specific vascular biomechanics.
+空间加密同时改善了圆管边界近似。时间加密固定使用中档网格，从静止起算一个周期，结果仍受空间误差和启动过程影响。这两组测试尚不能说明真实血管、动态管壁或壁面剪切应力的精度。
 
-BioVascular 从主动脉及其分支的四面体网格入手，研究一个具体问题：局部改变血管形状时，怎样让内部网格跟随变形，同时发现并阻止单元翻转？
+**1.1 Release 验收**（2026-12-31）通过全部 27 项 CTest。桌面测试中有一个子项 `Desktop.SimVascularCase` 因未配置外部 0159 算例而跳过。[查看验收条件与复现命令](docs/ACCEPTANCE.md)
 
-**当前版本 1.1.0**。MFEM 脉动求解支持 3D、1D 弹性管与 0D RCR 双向耦合，支持脉动工程保存、方案对比和独立进程并行计算。支持四面体质量检查、控制笼编辑、撤销与重做和几何导出。启用 MFEM 后可创建带共节点流固界面的中心线血管，设置梭形扩张和多段偏心狭窄，扫描指定病变的幅值。计算支持牛顿与非牛顿血流、带参考压力预应力的 Neo-Hookean 管壁、瞬态 ALE 双向流固耦合，以及稳态电磁流固耦合。仅面向科研与教学，不用于临床诊断或治疗决策。
+**离线驾驶舱**　克隆仓库后，用浏览器打开 [docs/Dashboard.html](docs/Dashboard.html)，即可查看误差曲线、模块验证状态、求解源码片段和近期提交。页面保存的是验收时的快照。完成全量 Release 测试后，可在仓库根目录用 Node.js 执行 `node tools/RefreshDashboard.mjs` 刷新数据。
 
-![合成直管收窄后的质量分布](docs/tube.png)
+## 按任务查阅
+
+| 目标 | 操作与说明 |
+| --- | --- |
+| 检查网格、局部收窄、撤销编辑 | [试用合成直管](#试用合成直管) · [编辑控制笼](#手动编辑控制笼) |
+| 创建扩张或偏心狭窄，扫描病变幅值 | [中心线血管](docs/Centerline14.md) |
+| 比较牛顿与非牛顿血流，开启瞬态 ALE 双向耦合 | [脉动流与动态管壁](docs/Pulse12.md) · [Neo-Hookean 管壁与预应力](docs/Wall13.md) |
+| 设置 3D 血流、1D 弹性管与 0D RCR 出口，批量复算 | [多尺度模型与脉动工程](docs/PulseProject.md) |
+| 导入外部网格或计算稳态电磁流固耦合 | [带标签的 VTU 与磁场扫描](docs/PressureGuide.md) · [SimVascular 算例](docs/SimVascular.md) |
+| 分析求解性能、连接本机工具 | [调优报告（离线 HTML）](docs/SolverTuning.html) · [逐面数据（CSV）](docs/SolverBenchmarks.csv) · [MCP 插件](docs/MCP.md) |
+
+## 构建与测试
+
+需要 C++20 编译器和 CMake 3.24 或以上。桌面端还需要启用 GUISupportQt 的 VTK 9.2 或以上，以及与 VTK 构建时匹配的 Qt。CMake 优先使用已安装的 Eigen 和 GoogleTest，缺失时会下载 Eigen 3.4.0 和 GoogleTest 1.16.0 并校验 SHA-256。
+
+### 完整桌面版（含求解器）
+
+默认配置关闭 MFEM。要运行血流、管壁和耦合算例，请使用双精度 MFEM，并确保 VTK 包含 RenderingAnnotation。以下 PowerShell 示例使用 VS2026 x64 和 CMake 4.2。将三个示例路径分别换成 Qt 安装前缀、含 vtk-config.cmake 的目录和含 MFEMConfig.cmake 的目录。桌面测试需要可用的 OpenGL 环境。
+
+```powershell
+cmake -S . -B build/solid -G "Visual Studio 18 2026" -A x64 `
+  -DCMAKE_PREFIX_PATH=C:/Qt/msvc64 -DVTK_DIR=C:/VTK/build `
+  -DMFEM_DIR=C:/MFEM/build -DBIOVASCULAR_BUILD_MFEM=ON `
+  -DBIOVASCULAR_BUILD_DESKTOP=ON -DBIOVASCULAR_TEST_DESKTOP=ON
+cmake --build build/solid --config Release --target ALL_BUILD --parallel 5
+ctest --test-dir build/solid -C Release -j 3 --output-on-failure
+```
+
+启动 `build/solid/Release/BioVascular.exe`，在 **网格 → 几何创建** 中创建空心直管，进入 **计算 → 脉动流**，点击 **求解**。在结果页沿入口流量曲线查看不同时刻的速度场。若缺少计算页，请检查 [工作台插件部署](docs/Workbench.md)。
+
+### 仅桌面建模与网格编辑
+
+不需要求解器时，可省去 MFEM，使用独立构建目录。
+
+```powershell
+cmake -S . -B build/vs -G "Visual Studio 18 2026" -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/msvc64 -DVTK_DIR=C:/VTK/build
+cmake --build build/vs --config Release
+ctest --test-dir build/vs -C Release --output-on-failure
+```
+
+打开生成的解决方案，选择 BioVascular 启动调试。直接运行可执行文件时，把 Qt 的 bin 目录和对应配置的 VTK DLL 目录加入当前终端的 PATH。测试 Debug 时，将构建和测试命令中的 Release 同时换成 Debug。
+
+### 仅核心库与测试
+
+此配置无需 Qt、VTK 或 MFEM。
+
+```powershell
+cmake -S . -B build/core -DBIOVASCULAR_BUILD_DESKTOP=OFF
+cmake --build build/core --config Release
+ctest --test-dir build/core -C Release --output-on-failure
+```
+
+已在 Windows x64、VS2026、Qt 5.14.2、VTK 9.6 下验证 Debug 和 Release。配置时加上 `-DBIOVASCULAR_TEST_DESKTOP=ON` 可在有 OpenGL 的桌面上运行视口、筛选、变形与撤销测试。Qt 6 组合尚未验证。
 
 ## 当前架构
 
@@ -52,6 +108,8 @@ BioVascular 从主动脉及其分支的四面体网格入手，研究一个具�
 
 **打开** 或命令行首个参数可载入纯线性四面体 VTU，VTP 和 STL 仅供表面浏览。当前收窄工具沿平行 Z 轴、穿过包围盒中心的直线工作，适用于轴对齐的直管，不能跟随弯曲中心线。详见[算法与数据约定](docs/DEVELOPMENT.md)。
 
+![合成直管收窄后的质量分布](docs/tube.png)
+
 ## 手动编辑控制笼
 
 在 **变形** 页设置起止 Z，再点击 **编辑控制笼**。拖动中间层白色控制点，蓝色控制笼与网格同时预览变形。上下两端和区间外的节点保持原位。旋转视图可以看到被网格遮挡的控制点。
@@ -75,43 +133,6 @@ BioVascular 从主动脉及其分支的四面体网格入手，研究一个具�
 每次成功收窄或松开控制点提交变形后，面板显示本次操作前后的截面积和变化率。截面位于 Start Z 和 End Z 的中点，面积单位是模型长度单位的平方。默认直管半径缩小 25% 时，Z = 3 的面积减少 43.75%。切换区域、修改区间、撤销或重做都会清空上次对比。
 
 核心函数 `sectionArea` 支持指定 Z。它累加四面体与水平面的交多边形面积。选择分支时，只统计含该区域节点的单元。弯曲血管的水平截面可能与中心线法向截面不同。
-
-## 0.1 版本的演示目标
-
-1. 读取一份含四面体的 VTU，显示原始网格，标出异常单元。
-2. 选择一段血管，建立自由变形（FFD）控制笼，拖动控制点模拟局部收窄。
-3. 对比变形前后的质量分布，定位最差单元。若出现翻转或退化，拒绝提交并保留原网格。
-4. 撤销或重做一次有效编辑，导出 VTU，重新读入并核对坐标与拓扑。
-
-## 项目文档
-
-- [版本验收记录](docs/ACCEPTANCE.md)收录 1.1 回归结果、复现命令和 0.1 网格基准。
-- [开发路线](docs/ROADMAP.md)记录 0.12 至 1.1 的交付内容。
-- [技术架构](docs/DEVELOPMENT.md)说明模块边界、数据约定和求解调用链。
-
-## 构建与测试
-
-需要 C++20 编译器和 CMake 3.24 或以上。桌面端还需要启用 GUISupportQt 的 VTK 9.2 或以上，以及与 VTK 构建时匹配的 Qt。CMake 优先使用已安装的 Eigen 和 GoogleTest，缺失时会下载 Eigen 3.4.0 和 GoogleTest 1.16.0 并校验 SHA-256。
-
-Windows 示例使用 VS2026 和 CMake 4.2。将下方两个路径替换为 Qt 安装前缀和含 vtk-config.cmake 的目录。
-
-```powershell
-cmake -S . -B build/vs -G "Visual Studio 18 2026" -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/msvc64 -DVTK_DIR=C:/VTK/build
-cmake --build build/vs --config Release
-ctest --test-dir build/vs -C Release --output-on-failure
-```
-
-打开生成的解决方案，选择 BioVascular 启动调试。直接运行可执行文件时，把 Qt 的 bin 目录和对应配置的 VTK DLL 目录加入当前终端的 PATH。测试 Debug 时，将构建和测试命令中的 Release 同时换成 Debug。
-
-只构建核心库和测试时可跳过 Qt、VTK。
-
-```powershell
-cmake -S . -B build/core -DBIOVASCULAR_BUILD_DESKTOP=OFF
-cmake --build build/core --config Release
-ctest --test-dir build/core -C Release --output-on-failure
-```
-
-已在 Windows x64、VS2026、Qt 5.14.2、VTK 9.6 下验证 Debug 和 Release。配置时加上 `-DBIOVASCULAR_TEST_DESKTOP=ON` 可在有 OpenGL 的桌面上运行视口、筛选、变形与撤销测试。Qt 6 组合尚未验证。
 
 ## 0.10 外部网格求解
 
@@ -166,24 +187,16 @@ ctest --test-dir build/core -C Release --output-on-failure
 使用双精度 MFEM。把 MFEM_DIR 指向含 MFEMConfig.cmake 的构建目录，确保 MFEM 与项目的构建配置一致。以下命令运行独立的 Debug 测试，无需 Qt 或 VTK。
 
 ```powershell
-cmake -S . -B build/solid -G "Visual Studio 18 2026" -A x64 -DBIOVASCULAR_BUILD_DESKTOP=OFF -DBIOVASCULAR_BUILD_MFEM=ON -DMFEM_DIR=D:/mfem/out/build
-cmake --build build/solid --config Debug
-ctest --test-dir build/solid -C Debug --output-on-failure
+cmake -S . -B build/mfem-tests -G "Visual Studio 18 2026" -A x64 -DBIOVASCULAR_BUILD_DESKTOP=OFF -DBIOVASCULAR_BUILD_MFEM=ON -DMFEM_DIR=C:/MFEM/build
+cmake --build build/mfem-tests --config Debug
+ctest --test-dir build/mfem-tests -C Debug --output-on-failure
 ```
 
 `makeTubeMesh` 保留节点顺序，直管按参考网格的最小和最大 Z 平面标记进出口。内置空心分叉管按建模时保存的节点标记识别端面，入口、左出口、外壁、内壁、右出口的属性编号依次为 1、2、3、4、5。左右出口可独立设置压力，详见[分叉管操作示例](docs/PressureGuide.md#branch)。
 
 `SolidTests` 使用实心直管，固定入口、出口施加轴向面力、侧壁自由。取杨氏模量 1000、泊松比 0、面力 10，逐节点检查轴向位移为 0.01 Z，逐单元检查 von Mises 应力为 10。另有固定出口时的反向加载测试。
 
-要在桌面端使用求解器，同时启用桌面和 MFEM 选项，使用含 RenderingAnnotation 的 VTK。以下命令可直接配置新的构建目录。
-
-```powershell
-cmake -S . -B build/solid -G "Visual Studio 18 2026" -A x64 -DBIOVASCULAR_BUILD_DESKTOP=ON -DBIOVASCULAR_BUILD_MFEM=ON -DMFEM_DIR=D:/mfem/out/build -DBIOVASCULAR_TEST_DESKTOP=ON -DCMAKE_PREFIX_PATH=D:/qt/5.14.2/msvc2017_64 -DVTK_DIR=D:/vtk/build
-cmake --build build/solid --config Debug
-ctest --test-dir build/solid -C Debug --output-on-failure
-```
-
-构建后检查 `build/solid/Debug/workbenches/Multiphysics.dll`。若启动后只有网格页，参见[插件部署与排查](docs/Workbench.md)。
+以下桌面操作需要先[构建完整桌面版](#构建与测试)。
 
 1. 在 **几何创建** 选择 **实心直管** 并点击 **创建模型**，可先做局部收窄。切换到右侧 **计算** 页。内置实心直管和两种空心管支持求解。
 2. 输入杨氏模量、泊松比（界面默认 0.3），选择固定端。另一端施加均匀轴向面力，正值拉伸、负值压缩。面力与杨氏模量单位一致。小应变模型适用于小变形，此处未模拟血管壁内压。
