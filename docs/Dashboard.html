@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BioVascular · 项目驾驶舱</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#183545;font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}
+main,nav,header>div{max-width:1120px;margin:auto;padding:0 24px}header{background:#10364a;color:white;padding:32px 0}
+header div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}header b{color:#86e5ca;letter-spacing:2px}
+h1,h2,h3,p{margin:0 0 12px}h1{font-size:30px}h2{font-size:23px}h3{font-size:18px}small,summary,td,th{font-size:14px}
+nav{display:flex;flex-wrap:wrap;padding-block:16px;gap:8px 24px}a,summary{color:#006b68;font-weight:600;text-underline-offset:4px;cursor:pointer}
+section{margin:0 0 24px;background:white;border:1px solid #d7e3e7;border-radius:14px;padding:24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+article{background:#f3f8f9;border-radius:10px;padding:18px;min-width:0}strong{display:block;font-size:30px;color:#006b68;font-variant-numeric:tabular-nums}
+aside{border-left:4px solid #d38b30;background:#fff6e7;padding:12px 16px;margin-top:16px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:8px;border-bottom:1px solid #d7e3e7}
+th{color:#50707e}details{margin:8px 0}pre{overflow:auto;color:#e4f4f6;background:#123343;padding:16px;border-radius:8px}
+svg{display:block;width:100%;max-width:460px;margin:auto}li{margin-bottom:8px}footer{padding-bottom:36px} .scroll{overflow:auto}
+@media(max-width:600px){main,nav,header>div{padding-inline:12px}section,article{padding:12px}td,th{padding:5px;font-size:13px}h1{font-size:25px}}
+</style>
+<header><div><div><b>BIOVASCULAR　/　研发概览</b><h1>直管血流的计算精度</h1></div><span id="stamp"></span></div></header>
+<nav><a href="#overview">项目总览</a><a href="#validation">验证中心</a><a href="#road">开发路线</a><a href="#architecture">技术架构</a><a href="#solver">求解器百科</a><a href="#history">开发日志</a></nav>
+<main>
+<section id="overview"><h2>本次进展</h2>
+<p>固定壁直管的稳态流量误差随网格加密下降。脉动流量误差也随时间步缩小而下降，仍受到固定空间网格和启动过程影响。</p>
+<div class="grid"><article>全量回归 · CTest<strong id="passed"></strong><small id="skip"></small></article>
+<article>稳态流量相对误差<strong id="sp"></strong>最细网格 · 69,120 个流体四面体</article>
+<article>脉动流量归一化 RMS<strong id="tm"></strong>每周期 32 步 · 后半周期</article></div>
+<aside><b>待决策</b>　下一步是否选用独立求解器复核同一组边界条件？当前结果仅覆盖理想直管。真实血管全周期、多尺度出口精度和并行加速比仍待验证。</aside></section>
+<section id="validation"><h2>验证中心</h2><p>两组误差的定义不同。图中每条线只比较同一算例的三档分辨率。表中 p = log₂(前档误差 / 本档误差)，表示实测下降速度。</p>
+<div class="grid"><article><h3>空间加密 · Poiseuille</h3><div id="space"></div>
+<p>圆管半径 1，长度 6，压差 1，黏度 0.5。解析流量 Q₀ = πR⁴ΔP/(8μL) = π/24。误差为 |Q入/Q₀ − 1|。</p>
+<small>周向 × 径向 × 轴向同时翻倍。圆截面的多边形近似随之改变，p 包含几何误差。要求逐档下降且末档低于 1.5%。</small></article>
+<article><h3>时间加密 · Womersley</h3><div id="time"></div>
+<p>固定 24 × 4 × 16 网格，周期 1 秒，α = 2。以 π/48 归一化，与 0.689791 sin(2πt) − 0.452446 cos(2πt) 比较。</p>
+<small>从静止起算一个周期，取 t &gt; 0.5 秒的流量均方根误差。要求逐档下降且末档低于 8%。这里的 p 不能单独证明时间离散的理论阶。</small></article></div>
+<p>守恒列为 |Q入 − Q出| 除以各自参考流量。脉动取所有时间步最大值，两组阈值均为 10⁻⁶。</p>
+<details><summary>复现与更新数据</summary><p>在已启用 MFEM 和桌面测试的 VS2026 构建目录下，从仓库根目录执行以下命令。全量通过后再刷新快照。</p>
+<pre>cmake --build build/solid --config Release --target ALL_BUILD --parallel 5
+ctest --test-dir build/solid -C Release -j 3 --output-on-failure
+node tools/RefreshDashboard.mjs</pre></details>
+<a href="ACCEPTANCE.md">验收记录</a> · <a href="SolverTuning.html">历史求解性能与调优</a> · <a href="SolverBenchmarks.csv">历史基准 CSV</a></section>
+<section id="road"><h2>开发路线</h2><div class="grid">
+<article><b>1.0.1　已纳入本次交付</b><br>项目盘点、源码入口、测试快照与开发记录。</article>
+<article><b>1.1　当前里程碑</b><br>直管解析解对照，三档网格与时间步验证。到此暂停。</article>
+<article><b>1.2 / 1.3　候选方向</b><br>独立求解器对标，再评估并行效率与大模型性能。尚未启动。</article></div>
+<h3>按现有验证证据评估</h3>
+<div class="scroll"><table><tr><th>模块</th><th>等级</th><th>已有证据与缺口</th></tr>
+<tr><td>固定壁直管流量</td><td>L4（限定算例）</td><td>稳态空间与脉动时间加密。尚缺独立软件对照。</td></tr>
+<tr><td>线弹性、超弹性与动态壁</td><td>L3</td><td>轴向拉伸、小载荷、预应力与短时位移细化。缺全周期空间验证。</td></tr>
+<tr><td>非牛顿、多尺度出口</td><td>L3</td><td>剪切变稀与分支递推回归。缺真实血管整周期对照。</td></tr>
+<tr><td>电磁与稳态耦合</td><td>L3</td><td>匀速解析解、反向磁场与反馈测试。缺耦合场加密验证。</td></tr>
+<tr><td>网格、变形、工程复算</td><td>L3</td><td>网格质量、编辑撤销、文件回读与进程一致性。加速比未量化。</td></tr></table></div>
+<small>人工评估 · L1 实现 / L2 界面可用 / L3 回归算例 / L4 系统精度验证 / L5 独立参考或实验复现。仅限所列范围。</small></section>
+<section id="architecture"><h2>技术架构 · 从点击到结果</h2>
+<div class="grid"><article>01　建模与输入<br><a href="../core/CenterlineVessel.cpp">中心线与共节点网格</a><br>程序建模或导入带区域、边界标签的 VTU。</article>
+<article>02　边界与求解<br><a href="../app/SolidPages.cpp">SolidPages</a> → <a href="../solver/TubeFlow.cpp">TubeFlow</a><br>界面转换单位，按稳态、脉动或耦合模式调用 MFEM。</article>
+<article>03　结果与复算<br><a href="../app/PulseProject.cpp">PulseProject</a> → <a href="../app/PulseWorker.cpp">PulseWorker</a><br>工程保存方案，独立进程复算。桌面端显示场与时间帧。</article></div>
+<h3>展开查看本次源码快照</h3><div id="sources"></div></section>
+<section id="solver"><h2>求解器百科</h2>
+<details open><summary>血流 · Stokes 与脉动 Navier–Stokes</summary>稳态 Stokes 忽略惯性，求解 −μ∇²u + ∇p = 0 和 ∇·u = 0。脉动采用后向欧拉和上一步速度线性化对流项，每步求解 Oseen 系统。MINI 元局部消去泡函数，GMRES 求解线性系统。<a href="PulseProject.md">多尺度出口与工程</a></details>
+<details><summary>管壁 · 线弹性、Neo-Hookean 与 ALE</summary>流体侧传递压力和剪切，结构侧返回位移和速度。动态壁在每个时间步内迭代，更新流体网格与界面条件。需分别检查壁面残差和解随步长的变化。<a href="Wall13.md">非线性管壁</a> · <a href="Pulse12.md">动态耦合</a></details>
+<details><summary>电磁 · 固定血流与反馈</summary>根据 J = σ(−∇φ + u × B) 和电流守恒求电势。固定流速模式只计算电磁响应，稳态反馈模式将 J × B 加入动量方程。<a href="../solver/TubeElectromagnetics.cpp">电势求解</a> · <a href="../solver/TubeCoupling.cpp">稳态耦合</a></details></section>
+<section id="history"><h2>开发日志</h2><p>本轮将网格分辨率参数化，保留默认值。新增稳态解析流量回归，记录时间步测试的最大流量不平衡。没有修改求解方程。</p><b>最近五次 Git 提交 · 不含未提交工作</b><ol id="commits"></ol></section>
+<footer><a href="#overview">回到总览</a>　<a href="../README.md">项目说明</a>　科研与教学用途 · 离线快照</footer></main>
+<script id="snapshot" type="application/json">{
+  "version": "1.1.0",
+  "date": "2026-12-31",
+  "passed": 27,
+  "skipped": [
+    "Desktop.SimVascularCase"
+  ],
+  "spatial": [
+    [
+      12,
+      864,
+      0.1131,
+      0.135978,
+      1.00016e-10
+    ],
+    [
+      24,
+      8064,
+      0.126122,
+      0.0364979,
+      7.30146e-10
+    ],
+    [
+      48,
+      69120,
+      0.129682,
+      0.00930495,
+      1.01515e-10
+    ]
+  ],
+  "temporal": [
+    [
+      8,
+      0.118661,
+      2.266e-7
+    ],
+    [
+      16,
+      0.0713817,
+      1.22072e-7
+    ],
+    [
+      32,
+      0.0453365,
+      8.35443e-8
+    ]
+  ],
+  "history": [
+    "2026-12-30 · 7774cfb · Release BioVascular 1.0 with multiscale flow and parallel pulse projects",
+    "2026-12-28 · 3a001b2 · Add Carreau-Yasuda blood flow and transient two-way wall coupling for 0.12",
+    "2026-12-24 · 31909dd · Add local MCP workbench and simulation controls with integration tests",
+    "2026-12-24 · 6cc25be · Add SimVascular case plugin and improve flow solver preconditioning",
+    "2026-12-23 · cba2328 · Support tagged VTU vessel meshes and multi-outlet flow"
+  ],
+  "sources": [
+    {
+      "title": "稳态入口",
+      "path": "app/SolidPages.cpp",
+      "line": 914,
+      "code": "        solved.flow = bio::solveStokes(mesh, inletPa, outletPa, viscosity->value());\n        if (wallMaterial->currentIndex() == 1)\n            solved.wall = bio::HyperelasticWall(mesh, reference, radius, modulus, poisson->value(),\n                referencePressure->value()*pascalsPerMmHg).solve(solved.flow.wallPressure);\n        else\n            solved.wall = bio::solveWallPressure(mesh, radius, modulus, poisson->value(),\n                                                 solved.flow.wallPressure, reference);\n    }\n    else if (wallMaterial->currentIndex() == 1)\n        solved.wall = bio::HyperelasticWall(mesh, reference, radius, modulus, poisson->value(),"
+    },
+    {
+      "title": "脉动入口",
+      "path": "app/SolidPages.cpp",
+      "line": 1180,
+      "code": "    auto task = std::async(std::launch::async, bio::solvePulsatile, inMetres(source),\n                           traction->value()*pascalsPerMmHg, outletPressures(),\n                           viscosity->value(), density->value(), pulse, &state);\n    while (task.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready)\n    {\n        QCoreApplication::processEvents();\n        state.cancelled = progress.cancelled;\n        if (pulse.wall)\n            progress.label->setText(tr(\"Step %1, wall iteration %2, residual %3\")\n                .arg(state.timeStep.load()).arg(state.wallStep.load()).arg(state.wallResidual.load(), 0, 'g', 3));"
+    },
+    {
+      "title": "线性系统",
+      "path": "solver/TubeFlow.cpp",
+      "line": 828,
+      "code": "                mfem::GMRESSolver linearSolver;\n                linearSolver.SetOperator(system);\n                if (transientPressure)\n                    linearSolver.SetPreconditioner(triangular);\n                else\n                    linearSolver.SetPreconditioner(preconditioner);\n                linearSolver.iterative_mode = true;\n                linearSolver.SetKDim(60);\n                linearSolver.SetMaxIter(1200);\n                linearSolver.SetRelTol(transientPressure ? 1e-10 : 1e-7);"
+    },
+    {
+      "title": "双向耦合",
+      "path": "solver/TubeFlow.cpp",
+      "line": 971,
+      "code": "        auto frames = solveFlow(moved, inlet, outlets, viscosity, density, {}, progress, &pulse, &trial);\n        auto& flow = frames.front();\n        iterations += flow.iterations;\n        const auto solid = motion.hyperelastic ? motion.hyperelastic->solve(flow.wallPressure, flow.wallShear, &mass, guess)\n            : solveWallPressure(wall, m.radius, m.young, m.poisson, flow.wallPressure, reference, flow.wallShear, &mass);\n        double residual = 0;\n        for (std::size_t i = 0; i \u003c guess.size(); ++i)\n        {\n            const double delta = (solid.displacement[i]-guess[i]).norm()/m.radius;\n            if (!std::isfinite(delta))"
+    },
+    {
+      "title": "空间加密",
+      "path": "tests/TestSolid.cpp",
+      "line": 119,
+      "code": "TEST(Flow, PoiseuilleMeshRefinement)\n{\n    // Refine the polygonal boundary, radial rings and axial layers together.\n    // The flux error includes both geometry and finite element errors.\n    constexpr double exact = std::numbers::pi / 24;\n    double previous = 1;\n    for (int scale : {1, 2, 4})\n    {\n        const auto tube = bio::makeTaggedTube(1, 0.2, 8*scale, 12*scale, 2*scale);\n        const auto flow = bio::solveStokes(tube, 2, 1, 0.5);\n        const double error = std::abs(flow.inletFlow/exact - 1);\n        const double imbalance = std::abs(flow.inletFlow - flow.outletFlow)/exact;\n        std::cout \u003c\u003c \"Spatial \" \u003c\u003c 12*scale \u003c\u003c \" \" \u003c\u003c flow.lumen.cells.size() \u003c\u003c \" \"\n                  \u003c\u003c flow.inletFlow \u003c\u003c \" \" \u003c\u003c error \u003c\u003c \" \" \u003c\u003c imbalance \u003c\u003c std::endl;\n        EXPECT_LT(imbalance, 1e-6);\n        EXPECT_LT(error, previous);\n        previous = error;\n    }\n    EXPECT_LT(previous, 0.015);\n}"
+    },
+    {
+      "title": "时间加密",
+      "path": "tests/TestSolid.cpp",
+      "line": 140,
+      "code": "TEST(Flow, Womersley)\n{\n    const auto tube = bio::makeHollowTube(1, 0.2);\n    // R=1, L=6, mu=1, period=1, rho=2/pi give alpha=2. Relative to\n    // Poiseuille flux, H=8/(i alpha^2) [1-2 J1(z)/(z J0(z))], z^2=-i alpha^2.\n    constexpr double pi = std::numbers::pi;\n    constexpr double flux = pi/48;\n    double lastError = 1;\n    for (int steps : {8, 16, 32})\n    {\n        const bio::PulseSettings pulse{60, 1, 1.0/steps, 1, 1};\n        const auto frames = bio::solvePulsatile(tube, 0, 0, 1, 2/pi, pulse);\n        ASSERT_EQ(frames.size(), steps);\n        double error = 0, imbalance = 0;\n        for (const auto& f : frames)\n        {\n            imbalance = std::max(imbalance, std::abs(f.inletFlow-f.outletFlow)/flux);\n            EXPECT_NEAR(f.inletFlow, f.outletFlow, 1e-6 * flux);\n            // Compare only the late half-cycle to suppress the startup transient.\n            if (f.time > 0.5)\n            {\n                const double angle = 2*pi*f.time;\n                const double exact = 0.68979101845*std::sin(angle) - 0.45244606180*std::cos(angle);\n                error += std::pow(f.inletFlow/flux - exact, 2);\n            }\n        }\n        error = std::sqrt(2*error/steps);\n        std::cout \u003c\u003c \"Temporal \" \u003c\u003c steps \u003c\u003c \" \" \u003c\u003c error \u003c\u003c \" \" \u003c\u003c imbalance \u003c\u003c std::endl;\n        EXPECT_LT(error, lastError);\n        lastError = error;\n    }\n    EXPECT_LT(lastError, 0.08);\n}"
+    }
+  ]
+}</script>
+<script>
+const el = id => document.getElementById(id);
+const d = JSON.parse(el('snapshot').textContent);
+const pct = n => (n*100).toFixed(2)+'%';
+el('stamp').textContent = 'v'+d.version+'　/　Release　/　'+d.date;
+el('passed').textContent = d.passed+' / '+d.passed;
+el('skip').textContent = d.skipped.length ? '子项跳过 · '+d.skipped.join(', ') : '未记录跳过项';
+el('sp').textContent = pct(d.spatial[2][3]);
+el('tm').textContent = pct(d.temporal[2][1]);
+function plot(id,rows,j,columns) {
+ const y = r => 128-95*r[j]/rows[0][j];
+ let svg = '<svg viewBox="0 0 360 160" role="img" aria-label="三档误差趋势"><path d="M15 128H345" stroke="#afc4cc"/><polyline fill="none" stroke="#008075" stroke-width="3" points="'+rows.map((r,i)=>(40+i*140)+','+y(r)).join(' ')+'"/>';
+ let table = '<table><tr>'+columns.map(s=>'<th>'+s+'</th>').join('')+'<th>误差</th><th>p</th><th>守恒</th></tr>';
+ rows.forEach((r,i)=>{
+  const order = i ? Math.log2(rows[i-1][j]/r[j]).toFixed(2) : '—';
+  const x=40+i*140;
+  svg+='<circle cx="'+x+'" cy="'+y(r)+'" r="5" fill="#008075"/><g text-anchor="middle" fill="#183545"><text x="'+x+'" y="'+(y(r)-12)+'">'+pct(r[j])+'</text><text x="'+x+'" y="150">'+r[0]+(j===3?' 分区':' 步')+'</text></g>';
+  const info = j===3 ? [r[0]+'×'+r[0]/6+'×'+r[0]*2/3,r[1],r[2]] : [r[0],1/r[0]];
+  table+='<tr>'+[...info,pct(r[j]),order,r[j+1].toExponential(1)].map(n=>'<td>'+n+'</td>').join('')+'</tr>';
+ });
+ el(id).innerHTML=svg+'</svg><div class="scroll">'+table+'</table></div>';
+}
+plot('space',d.spatial,3,['网格','单元','Q入']);
+plot('time',d.temporal,1,['步数','Δt (s)']);
+for(const s of d.sources){
+ const box=document.createElement('details');
+ box.innerHTML='<summary></summary><pre></pre><a>打开源文件</a>';
+ box.firstChild.textContent=s.title+' · '+s.path+' · L'+s.line;
+ box.children[1].textContent=s.code;
+ box.lastChild.href='../'+s.path;
+ el('sources').append(box);
+}
+for(const msg of d.history){
+ const li=document.createElement('li');
+ li.textContent=msg;
+ el('commits').append(li);
+}
+</script></html>

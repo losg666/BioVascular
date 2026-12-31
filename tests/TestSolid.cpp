@@ -116,6 +116,27 @@ TEST(Electromagnetics, FieldReversalAndHeating)
     }
 }
 
+TEST(Flow, PoiseuilleMeshRefinement)
+{
+    // Refine the polygonal boundary, radial rings and axial layers together.
+    // The flux error includes both geometry and finite element errors.
+    constexpr double exact = std::numbers::pi / 24;
+    double previous = 1;
+    for (int scale : {1, 2, 4})
+    {
+        const auto tube = bio::makeTaggedTube(1, 0.2, 8*scale, 12*scale, 2*scale);
+        const auto flow = bio::solveStokes(tube, 2, 1, 0.5);
+        const double error = std::abs(flow.inletFlow/exact - 1);
+        const double imbalance = std::abs(flow.inletFlow - flow.outletFlow)/exact;
+        std::cout << "Spatial " << 12*scale << " " << flow.lumen.cells.size() << " "
+                  << flow.inletFlow << " " << error << " " << imbalance << std::endl;
+        EXPECT_LT(imbalance, 1e-6);
+        EXPECT_LT(error, previous);
+        previous = error;
+    }
+    EXPECT_LT(previous, 0.015);
+}
+
 TEST(Flow, Womersley)
 {
     const auto tube = bio::makeHollowTube(1, 0.2);
@@ -129,9 +150,10 @@ TEST(Flow, Womersley)
         const bio::PulseSettings pulse{60, 1, 1.0/steps, 1, 1};
         const auto frames = bio::solvePulsatile(tube, 0, 0, 1, 2/pi, pulse);
         ASSERT_EQ(frames.size(), steps);
-        double error = 0;
+        double error = 0, imbalance = 0;
         for (const auto& f : frames)
         {
+            imbalance = std::max(imbalance, std::abs(f.inletFlow-f.outletFlow)/flux);
             EXPECT_NEAR(f.inletFlow, f.outletFlow, 1e-6 * flux);
             // Compare only the late half-cycle to suppress the startup transient.
             if (f.time > 0.5)
@@ -142,7 +164,7 @@ TEST(Flow, Womersley)
             }
         }
         error = std::sqrt(2*error/steps);
-        std::cout << steps << " steps, normalized RMS error " << error << std::endl;
+        std::cout << "Temporal " << steps << " " << error << " " << imbalance << std::endl;
         EXPECT_LT(error, lastError);
         lastError = error;
     }

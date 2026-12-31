@@ -24,6 +24,9 @@ struct CenterlineVessel
     double length, lumenVolume, minimumJacobian;
 };
 
+MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
+                        std::size_t sectors, std::size_t rings);
+
 CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, double thickness,
                                     const std::vector<VesselLesion>& lesions);
 }

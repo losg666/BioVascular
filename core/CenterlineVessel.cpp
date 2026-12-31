@@ -31,17 +31,22 @@ CurvePoint evaluate(const Positions& points, const Positions& slopes, const std:
             (6*t2-6*t)*(p-q) + (3*t2-4*t+1)*a + (3*t2-2*t)*b};
 }
 
-MeshData combineDomains(MeshData wall, const MeshData& lumen, std::size_t layers)
+}
+
+MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
+                        std::size_t sectors, std::size_t rings)
 {
-    constexpr std::size_t stride = 1 + tubeSectors*tubeLumenRings;
+    auto wall = makeHollowTube(radius, thickness, layers, sectors);
+    const auto lumen = makeTubeLumen(wall, layers, sectors, rings);
+    const std::size_t stride = 1 + sectors*rings;
     const auto wallCells = wall.cells.size();
     std::vector<std::size_t> map(lumen.points.size());
     for (std::size_t k = 0; k <= layers; ++k)
         for (std::size_t n = 0; n < stride; ++n)
         {
             const auto i = k*stride+n;
-            if (n >= stride-tubeSectors)
-                map[i] = 3*(k*tubeSectors+n-(stride-tubeSectors));
+            if (n >= stride-sectors)
+                map[i] = 3*(k*sectors+n-(stride-sectors));
             else
             {
                 map[i] = wall.points.size();
@@ -84,7 +89,6 @@ MeshData combineDomains(MeshData wall, const MeshData& lumen, std::size_t layers
         cell.faces[side] = !cap ? 3 : cell.region == 2 ? 2 : z == 0 ? 1 : 10;
     }
     return wall;
-}
 }
 
 CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, double thickness,
@@ -152,9 +156,7 @@ CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, d
         [](double a, double b) { return std::abs(a-b) < 1e-12; });
     fractions.erase(duplicate, fractions.end());
     const auto layers = fractions.size()-1;
-    auto wall = makeHollowTube(radius, thickness, layers);
-    const auto lumen = makeTubeLumen(wall, layers);
-    CenterlineVessel result{combineDomains(std::move(wall), lumen, layers), {}, arc.back(), 0, 1};
+    CenterlineVessel result{makeTaggedTube(radius, thickness, layers, tubeSectors, tubeLumenRings), {}, arc.back(), 0, 1};
     result.sections.reserve(fractions.size());
     Vector normal, lastTangent;
     constexpr std::size_t fluidStride = 1 + tubeSectors*tubeLumenRings;

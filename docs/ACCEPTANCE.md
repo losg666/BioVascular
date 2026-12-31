@@ -1,5 +1,23 @@
 # BioVascular 版本验收记录
 
+## 1.1 版本验收
+
+2026-12-31，VS2026 x64 Release、双精度 MFEM、桌面测试开启。全量构建成功，CTest 27/27 通过，180.10 秒。Solid 22 项通过。Desktop 20 项通过，未设置 BIOVASCULAR_CASE_0159，跳过 Desktop.SimVascularCase。
+
+[驾驶舱与曲线](Dashboard.html) · [空间测试](../tests/TestSolid.cpp#L119) · [时间测试](../tests/TestSolid.cpp#L140)
+
+| 固定壁直管 | 粗 | 中 | 细 | 验收条件 |
+| --- | --- | --- | --- | --- |
+| 稳态周向 × 径向 × 轴向 | 12×2×8 | 24×4×16 | 48×8×32 | 同步翻倍 |
+| 流体四面体 | 864 | 8064 | 69120 | 带标签共节点网格 |
+| 入口流量相对 π/24 的误差 | 13.5978% | 3.64979% | 0.930495% | 逐档下降，末档 < 1.5% |
+| 脉动每周期步数 | 8 | 16 | 32 | 固定中档网格 |
+| Womersley 后半周期归一化 RMS | 0.118661 | 0.0713817 | 0.0453365 | 逐档下降，末档 < 0.08 |
+
+以稳态解析流量和脉动参考流量 π/48 分别归一化，进出口最大不平衡为 7.30×10⁻¹⁰ 和 2.27×10⁻⁷，均低于 10⁻⁶。空间误差包括多边形边界近似。时间试验沿用已有单周期测试，新增最大不平衡记录，保留空间误差及启动瞬态。以上不能推断壁面剪切、动态管壁或真实血管的收敛性。
+
+复现时执行下节两条构建、测试命令，通过后在仓库根目录运行 `node tools/RefreshDashboard.mjs`。脚本只刷新数据，架构、等级和风险结论由维护者复核。
+
 ## 1.0 与 0.15 版本验收
 
 Windows x64、VS2026 Release、Qt 5.14.2、双精度 MFEM。全量构建成功，CTest **27/27 通过**，用时 175.59 s。Solid 内部 21 项通过。Desktop 内部 20 项通过，未配置 BIOVASCULAR_CASE_0159，跳过 Desktop.SimVascularCase。未验证真实血管的全周期多尺度精度或并行加速比。
@@ -8,7 +26,7 @@ Windows x64、VS2026 Release、Qt 5.14.2、双精度 MFEM。全量构建成功�
 
 | 用例 | 核对内容 |
 | --- | --- |
-| [Flow.MultiscaleOutlet](../tests/TestSolid.cpp#L216) | 固定入口流量波形，比较仅用 RCR 和左支串联四段弹性管的流量分配。四个时间步逐段检查动量、储血、末端压力和电容递推，绝对容差 10⁻⁹，分支总流量容差 10⁻⁷。拒绝零分段。 |
+| [Flow.MultiscaleOutlet](../tests/TestSolid.cpp#L238) | 固定入口流量波形，比较仅用 RCR 和左支串联四段弹性管的流量分配。四个时间步逐段检查动量、储血、末端压力和电容递推，绝对容差 10⁻⁹，分支总流量容差 10⁻⁷。拒绝零分段。 |
 | [Project.RestoreAndCompareWorkers](../tests/TestProject.cpp#L8) | 文件回读保留大于 2⁵³ 的节点编号、连接关系及分段数。两个方案分别使用一个和两个独立进程复算并逐值比较末帧摘要。另加负黏度方案检查失败隔离。拒绝未知版本和截断文件。 |
 | [Desktop.PulsatileFlow](../tests/TestDesktop.cpp#L573) | 脉动 CSV、RCR、1D、非牛顿与动态壁面组合求解，检查末端显示和将当前工况加入工程。 |
 
@@ -25,11 +43,11 @@ Windows x64、VS2026 Release、Qt 5.14.2、VTK 9.6，启用双精度 MFEM 和桌
 
 | 检查项 | 通过条件 | 回归入口 |
 | --- | --- | --- |
-| 0.12 动态流固耦合 | 流体界面与壁面具有相同的节点位置和速度，位移修正量达到耦合容差 | [`PulseMaterial.MovingWall`](../tests/TestSolid.cpp#L474) |
-| 0.13 超弹性小载荷与预应力 | 小载荷下峰值位移和应力与线弹性相对差在 0.2% 内。参考压力复载时峰值位移小于 10⁻⁸（模型长度单位）且应力为正，卸载后应力接近零 | [`HyperelasticWall.SmallLoadAndPrestress`](../tests/TestSolid.cpp#L499) |
-| 0.13 瞬态时间步加密 | 使用同一合成直管，在 0.05 s 比较步长 0.05、0.025、0.0125 s 的径向位移，同时检查流固界面的坐标和速度 | [`HyperelasticWall.CoupledTimeRefinement`](../tests/TestSolid.cpp#L522) |
+| 0.12 动态流固耦合 | 流体界面与壁面具有相同的节点位置和速度，位移修正量达到耦合容差 | [`PulseMaterial.MovingWall`](../tests/TestSolid.cpp#L496) |
+| 0.13 超弹性小载荷与预应力 | 小载荷下峰值位移和应力与线弹性相对差在 0.2% 内。参考压力复载时峰值位移小于 10⁻⁸（模型长度单位）且应力为正，卸载后应力接近零 | [`HyperelasticWall.SmallLoadAndPrestress`](../tests/TestSolid.cpp#L521) |
+| 0.13 瞬态时间步加密 | 使用同一合成直管，在 0.05 s 比较步长 0.05、0.025、0.0125 s 的径向位移，同时检查流固界面的坐标和速度 | [`HyperelasticWall.CoupledTimeRefinement`](../tests/TestSolid.cpp#L544) |
 | 0.14 中心线几何 | 校核直管管腔体积、端口与界面标签、法向截面、病变面积和重复生成的坐标一致性，拒绝使管腔闭合的组合 | [`CenterlineVessel` 测试](../tests/TestTube.cpp#L62) |
-| 0.14 稳态流量与桌面流程 | 同一压差下验证狭窄使刚壁 Stokes 流量降低，并核对出入口流量。桌面测试覆盖扫描、失败行、CSV 导出与生成血管上的预应力求解 | [`Flow.CenterlineStenosisReducesSteadyFlow`](../tests/TestSolid.cpp#L551) · [`Desktop.CenterlineScanAndPrestressedWall`](../tests/TestDesktop.cpp#L496) |
+| 0.14 稳态流量与桌面流程 | 同一压差下验证狭窄使刚壁 Stokes 流量降低，并核对出入口流量。桌面测试覆盖扫描、失败行、CSV 导出与生成血管上的预应力求解 | [`Flow.CenterlineStenosisReducesSteadyFlow`](../tests/TestSolid.cpp#L573) · [`Desktop.CenterlineScanAndPrestressedWall`](../tests/TestDesktop.cpp#L496) |
 
 在项目根目录，使用按 README 配置了 `BIOVASCULAR_BUILD_MFEM=ON` 和 `BIOVASCULAR_TEST_DESKTOP=ON` 的构建目录复现。
 

@@ -1,4 +1,10 @@
-# BioVascular 1.0 技术架构
+# BioVascular 1.1 技术架构
+
+## 里程碑交接
+
+每轮更新 [驾驶舱](Dashboard.html) 的本次进展、证据等级、限制、路线与待决策事项。全量 Release 回归通过后运行 `node tools/RefreshDashboard.mjs`，同步测试数据、源码片段与最近五次提交。脚本使用 Node.js 内置模块，默认构建目录为 build/solid，可在命令末尾指定其他目录。页面为离线快照，未提交的改动不在 Git 列表内。核对跳过项和数值趋势后再交付。
+
+## 架构入口
 
 [多尺度求解与脉动工程](PulseProject.md)介绍出口方程、工程格式和多进程执行。桌面单次求解和工程快照共用 SolidPages::configuredPulse，批处理通过 PulseWorker 调用同一个 bio::solvePulsatile。
 

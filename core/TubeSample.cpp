@@ -45,12 +45,12 @@ MeshData makeTubeSample(std::size_t layers)
     return mesh;
 }
 
-MeshData makeHollowTube(double innerRadius, double thickness, std::size_t layers)
+MeshData makeHollowTube(double innerRadius, double thickness, std::size_t layers, std::size_t sectors)
 {
-    if (!(innerRadius > 0 && thickness > 0 && layers > 0) || !std::isfinite(innerRadius + thickness))
-        throw std::invalid_argument("Expected positive finite radius and wall thickness");
+    if (!(innerRadius > 0 && thickness > 0 && layers > 0 && sectors >= 3) || !std::isfinite(innerRadius + thickness))
+        throw std::invalid_argument("Invalid hollow tube dimensions or resolution");
 
-    constexpr std::size_t sectors = tubeSectors, stride = sectors * 3;
+    const std::size_t stride = sectors * 3;
     MeshData mesh;
     for (std::size_t k = 0; k <= layers; ++k)
     {
@@ -83,10 +83,10 @@ MeshData makeHollowTube(double innerRadius, double thickness, std::size_t layers
     return mesh;
 }
 
-MeshData makeTubeLumen(const MeshData& wall, std::size_t layers)
+MeshData makeTubeLumen(const MeshData& wall, std::size_t layers, std::size_t sectors, std::size_t rings)
 {
-    constexpr std::size_t rings = tubeLumenRings, stride = 1 + rings * tubeSectors;
-    if (layers == 0 || wall.points.size() != (layers + 1) * tubeSectors * 3)
+    const std::size_t stride = 1 + rings * sectors;
+    if (layers == 0 || sectors < 3 || rings == 0 || wall.points.size() != (layers + 1) * sectors * 3)
         throw std::invalid_argument("Expected a generated hollow tube");
 
     // Each concentric ring follows the edited inner contour. The outermost
@@ -94,37 +94,37 @@ MeshData makeTubeLumen(const MeshData& wall, std::size_t layers)
     MeshData mesh;
     for (std::size_t k = 0; k <= layers; ++k)
     {
-        const auto start = 3 * k * tubeSectors;
+        const auto start = 3 * k * sectors;
         Eigen::Vector3d center = Eigen::Vector3d::Zero();
-        for (std::size_t i = 0; i < tubeSectors; ++i)
+        for (std::size_t i = 0; i < sectors; ++i)
             center += wall.points[start + 3*i];
-        center /= tubeSectors;
+        center /= sectors;
         // The fixed caps must remain exactly coplanar for boundary tagging.
         // Averaging e.g. 0.006 m can shift the centre by a few ulps.
         if (k == 0 || k == layers)
             center.z() = wall.points[start].z();
         mesh.points.push_back(center);
         for (std::size_t r = 1; r <= rings; ++r)
-            for (std::size_t i = 0; i < tubeSectors; ++i)
+            for (std::size_t i = 0; i < sectors; ++i)
             {
                 const auto& p = wall.points[start + 3*i];
                 mesh.points.push_back(r == rings ? p : center + (p-center) * (double(r)/rings));
             }
     }
     for (std::size_t k = 0; k < layers; ++k)
-        for (std::size_t i = 0; i < tubeSectors; ++i)
+        for (std::size_t i = 0; i < sectors; ++i)
         {
             const auto c = k * stride;
-            auto a = c + 1 + i, b = c + 1 + (i+1)%tubeSectors;
+            auto a = c + 1 + i, b = c + 1 + (i+1)%sectors;
             mesh.cells.push_back({c, a, b, b+stride});
             mesh.cells.push_back({c, a+stride, a, b+stride});
             mesh.cells.push_back({c, c+stride, a+stride, b+stride});
-            for (std::size_t r = 1; r < rings; ++r, a += tubeSectors, b += tubeSectors)
+            for (std::size_t r = 1; r < rings; ++r, a += sectors, b += sectors)
             {
-                const auto outer = a + tubeSectors;
-                const std::size_t ring[] = {outer, b+tubeSectors, b, b+stride, a+stride, outer+stride};
+                const auto outer = a + sectors;
+                const std::size_t ring[] = {outer, b+sectors, b, b+stride, a+stride, outer+stride};
                 for (int t = 0; t < 6; ++t)
-                    mesh.cells.push_back({a, ring[t], ring[(t+1)%6], b+stride+tubeSectors});
+                    mesh.cells.push_back({a, ring[t], ring[(t+1)%6], b+stride+sectors});
             }
         }
     for (std::size_t i = 0; i < mesh.points.size(); ++i)
