@@ -11,6 +11,7 @@ struct VtkMesh
 {
     vtkSmartPointer<vtkPointSet> data;
     MeshData volume;
+    vtkSmartPointer<vtkPointSet> geometryGrid() const;
 };
 
 std::string readMesh(const std::string& path, VtkMesh& output);

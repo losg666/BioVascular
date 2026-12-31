@@ -46,7 +46,7 @@ struct ScanRow
     QString error;
 };
 
-std::vector<ScanRow> sweep(const bio::Positions& path, double radius, double thickness,
+std::vector<ScanRow> sweep(const bio::Positions& path, double radius, double thickness, bio::WallLayers grading,
                           std::vector<bio::VesselLesion> lesions, std::size_t selected,
                           const std::vector<double>& scales, double pressurePa, double viscosity,
                           bio::SolveProgress& progress)
@@ -61,7 +61,7 @@ std::vector<ScanRow> sweep(const bio::Positions& path, double radius, double thi
         ScanRow row{scale, 100*change*scale};
         try
         {
-            auto vessel = bio::makeCenterlineVessel(path, radius, thickness, lesions);
+            auto vessel = bio::makeCenterlineVessel(path, radius, thickness, lesions, grading);
             const auto range = std::ranges::minmax_element(vessel.sections, {}, &bio::VesselSection::area);
             row.minimumArea = range.min->area;
             row.maximumArea = range.max->area;
@@ -147,10 +147,11 @@ CenterlineEditor::CenterlineEditor(QWidget* parent) : QDialog(parent)
     resize(510, sizeHint().height());
 }
 
-void CenterlineEditor::setDimensions(double inside, double wallThickness, double fluidViscosity)
+void CenterlineEditor::setDimensions(double inside, double wallThickness, double fluidViscosity, bio::WallLayers layers)
 {
     radius = inside;
     thickness = wallThickness;
+    grading = layers;
     viscosity = fluidViscosity;
     error->clear();
 }
@@ -197,7 +198,7 @@ void CenterlineEditor::createVessel()
 {
     try
     {
-        vessel = bio::makeCenterlineVessel(readCenterline(), radius, thickness, readLesions());
+        vessel = bio::makeCenterlineVessel(readCenterline(), radius, thickness, readLesions(), grading);
         accept();
     }
     catch (const std::exception& failure)
@@ -237,7 +238,7 @@ void CenterlineEditor::scan()
             progress.setAutoClose(false);
             progress.setMinimumDuration(0);
             connect(&progress, &QProgressDialog::canceled, &progress, [&state] { state.cancelled = true; });
-            auto job = std::async(std::launch::async, sweep, path, radius, thickness, std::move(definitions),
+            auto job = std::async(std::launch::async, sweep, path, radius, thickness, grading, std::move(definitions),
                                   selected, factors, pressurePa, viscosity, std::ref(state));
             progress.show();
             while (job.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready)

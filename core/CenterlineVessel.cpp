@@ -34,9 +34,9 @@ CurvePoint evaluate(const Positions& points, const Positions& slopes, const std:
 }
 
 MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
-                        std::size_t sectors, std::size_t rings)
+                        std::size_t sectors, std::size_t rings, WallLayers radial)
 {
-    auto wall = makeHollowTube(radius, thickness, layers, sectors);
+    auto wall = makeHollowTube(radius, thickness, layers, sectors, radial);
     const auto lumen = makeTubeLumen(wall, layers, sectors, rings);
     const std::size_t stride = 1 + sectors*rings;
     const auto wallCells = wall.cells.size();
@@ -46,7 +46,7 @@ MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
         {
             const auto i = k*stride+n;
             if (n >= stride-sectors)
-                map[i] = 3*(k*sectors+n-(stride-sectors));
+                map[i] = (radial.count+1)*(k*sectors+n-(stride-sectors));
             else
             {
                 map[i] = wall.points.size();
@@ -92,7 +92,7 @@ MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
 }
 
 CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, double thickness,
-                                    const std::vector<VesselLesion>& lesions)
+                                    const std::vector<VesselLesion>& lesions, WallLayers grading)
 {
     if (control.size() < 2 || control.size() > 128 || lesions.size() > 32 ||
         !(radius > 0 && thickness > 0 && std::isfinite(radius+thickness)))
@@ -156,12 +156,13 @@ CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, d
         [](double a, double b) { return std::abs(a-b) < 1e-12; });
     fractions.erase(duplicate, fractions.end());
     const auto layers = fractions.size()-1;
-    CenterlineVessel result{makeTaggedTube(radius, thickness, layers, tubeSectors, tubeLumenRings), {}, arc.back(), 0, 1};
+    const auto distances = grading.offsets(thickness);
+    CenterlineVessel result{makeTaggedTube(radius, thickness, layers, tubeSectors, tubeLumenRings, grading), {}, arc.back(), 0, 1};
     result.sections.reserve(fractions.size());
     Vector normal, lastTangent;
     constexpr std::size_t fluidStride = 1 + tubeSectors*tubeLumenRings;
     constexpr std::size_t interior = fluidStride-tubeSectors;
-    const std::size_t wallPoints = fractions.size()*tubeSectors*3;
+    const std::size_t wallPoints = fractions.size()*tubeSectors*distances.size();
     for (std::size_t k = 0; k <= layers; ++k)
     {
         const auto fraction = fractions[k];
@@ -204,8 +205,8 @@ CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, d
             if (!(scale > 0 && std::isfinite(scale*radius+thickness)))
                 throw std::invalid_argument("Overlapping lesions close the lumen");
             offsets[sector] = radius*scale*radial;
-            for (int ring = 0; ring < 3; ++ring)
-                result.mesh.points[3*(k*tubeSectors+sector)+ring] = curve.position+offsets[sector]+ring*thickness/2*radial;
+            for (std::size_t ring = 0; ring < distances.size(); ++ring)
+                result.mesh.points[distances.size()*(k*tubeSectors+sector)+ring] = curve.position+offsets[sector]+distances[ring]*radial;
         }
         const auto start = wallPoints + k*interior;
         result.mesh.points[start] = curve.position;
@@ -217,6 +218,8 @@ CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, d
             area += offsets[sector].cross(offsets[(sector+1)%tubeSectors]).dot(tangent) / 2;
         result.sections.push_back({fraction, area, curve.position, tangent});
     }
+    if (!validWallLayers(result.mesh, wallPoints, distances.size()))
+        throw std::invalid_argument("Centerline or lesion parameters invert or degenerate a tetrahedron");
     for (std::size_t i = 0; i < result.mesh.cells.size(); ++i)
     {
         const auto quality = evaluateQuality(result.mesh.tetrahedron(i));

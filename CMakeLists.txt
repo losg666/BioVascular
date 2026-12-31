@@ -83,13 +83,13 @@ if(BIOVASCULAR_BUILD_DESKTOP)
         COMMAND Qt${VTK_QT_VERSION}::rcc -name BioVascular -o qrc_BioVascular.cpp BioVascular.qrc
         DEPENDS "${qm}" "${CMAKE_CURRENT_BINARY_DIR}/BioVascular.qrc" VERBATIM)
     add_library(BioVascularTranslations OBJECT qrc_BioVascular.cpp)
-    add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h)
+    add_library(BioVascularIO STATIC io/VtkMesh.cpp io/VtkMesh.h io/ThinVolume.cpp io/ThinVolume.h)
     target_include_directories(BioVascularIO PUBLIC io)
     target_link_libraries(BioVascularIO PUBLIC BioVascularCore VTK::IOGeometry VTK::IOXML)
     add_library(SimVascular MODULE io/CaseLoader.h io/SimVascular.cpp)
     target_link_libraries(SimVascular PRIVATE BioVascularIO Qt${VTK_QT_VERSION}::Core)
     set_target_properties(SimVascular PROPERTIES AUTOMOC ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/loaders" PREFIX "")
-    add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp
+    add_library(BioVascularUI STATIC app/MainWindow.h app/MainWindow.cpp app/ThinVolumeDialog.cpp
         app/Workbench.h app/PluginManager.cpp app/PluginManager.h
         app/Translation.h app/Translation.cpp
         app/MoveNodes.h app/MoveNodes.cpp

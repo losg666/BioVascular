@@ -187,6 +187,18 @@ std::string readMesh(const std::string& path, VtkMesh& output)
     return {};
 }
 
+vtkSmartPointer<vtkPointSet> VtkMesh::geometryGrid() const
+{
+    auto grid = makeGrid(volume);
+    // Coordinate edits preserve cell order. Keep standalone wall tags separate
+    // from the complete fluid/solid boundary contract and display scalars.
+    if (data)
+        if (auto* tags = data->GetCellData()->GetArray("ThinFaceTags"))
+            if (tags->GetNumberOfComponents() == 4 && tags->GetNumberOfTuples() == grid->GetNumberOfCells())
+                grid->GetCellData()->AddArray(tags);
+    return grid;
+}
+
 vtkSmartPointer<vtkPointSet> makeGrid(const MeshData& mesh)
 {
     vtkNew<vtkPoints> points;

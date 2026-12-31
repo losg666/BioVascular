@@ -13,6 +13,14 @@
 #include <map>
 #include <algorithm>
 
+TEST(WallLayers, RejectFoldedColumn)
+{
+    auto tube = bio::makeHollowTube(1, 0.2, 16, 24, {4, 1.2, true});
+    ASSERT_TRUE(bio::validWallLayers(tube, tube.points.size(), 5));
+    std::swap(tube.points[1], tube.points[2]);
+    EXPECT_FALSE(bio::validWallLayers(tube, tube.points.size(), 5));
+}
+
 TEST(Branch, HollowJunction)
 {
     for (double angle : {30., 75., 150.})

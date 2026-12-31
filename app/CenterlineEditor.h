@@ -16,7 +16,7 @@ class CenterlineEditor final : public QDialog
     Q_DECLARE_TR_FUNCTIONS(CenterlineEditor)
 public:
     explicit CenterlineEditor(QWidget* parent);
-    void setDimensions(double radius, double thickness, double viscosity);
+    void setDimensions(double radius, double thickness, double viscosity, bio::WallLayers layers);
     bio::CenterlineVessel takeVessel();
 
 private:
@@ -31,6 +31,7 @@ private:
     QCheckBox* steadyFlow;
     QDoubleSpinBox* pressureDrop;
     QLabel* error;
+    bio::WallLayers grading;
     double radius = 1, thickness = 0.2, viscosity = 0.0035;
     bio::CenterlineVessel vessel{};
 };

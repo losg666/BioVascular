@@ -23,6 +23,16 @@ QString translatedError(const std::string& error)
 {
     // Core, IO and MFEM stay independent of Qt. Preserve IDs as text, including 64-bit IDs.
     static const char* const messages[] = {
+        QT_TRANSLATE_NOOP("MeshError", "Invalid thin volume parameters"),
+        QT_TRANSLATE_NOOP("MeshError", "Expected point scalar Thickness"),
+        QT_TRANSLATE_NOOP("MeshError", "Select triangle cells only"),
+        QT_TRANSLATE_NOOP("MeshError", "Duplicate or degenerate triangle"),
+        QT_TRANSLATE_NOOP("MeshError", "Non-manifold surface"),
+        QT_TRANSLATE_NOOP("MeshError", "Non-orientable surface"),
+        QT_TRANSLATE_NOOP("MeshError", "No Z extent in selection"),
+        QT_TRANSLATE_NOOP("MeshError", "Invalid local thickness"),
+        QT_TRANSLATE_NOOP("MeshError", "Folded wall layer"),
+        QT_TRANSLATE_NOOP("MeshError", "Overlapping wall elements"),
         QT_TRANSLATE_NOOP("MeshError", "1D artery requires a matching RCR outlet"),
         QT_TRANSLATE_NOOP("MeshError", "Invalid 1D artery"),
         QT_TRANSLATE_NOOP("MeshError", "Invalid 1D coefficients"),

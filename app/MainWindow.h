@@ -37,6 +37,7 @@ private:
     bool exportMesh();
     bool installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin origin = MeshOrigin::Other);
     bool replaceGeometry(bio::MeshData mesh, const QString& title, const QString& areaFormat) override;
+    void createThinVolume();
     void loadBranch() override;
     bool hasUnsavedChanges() const override { return !history.isClean(); }
     void changePage(int page);
@@ -65,6 +66,7 @@ private:
     class QToolBar* commands;
     class QStackedWidget* meshPages;
     QAction* inspect;
+    QAction* thinVolume;
     QTabWidget* tabs;
     QString areaFormat;
     SimulationControl* simulation = nullptr;

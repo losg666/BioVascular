@@ -1,4 +1,9 @@
 #include "VtkMesh.h"
+#include "ThinVolume.h"
+#include <vtkCellData.h>
+#include <vtkPointData.h>
+#include <vtkDoubleArray.h>
+#include <vtkDataArray.h>
 #include "VesselMesh.h"
 #ifdef BIOVASCULAR_BUILD_MFEM
 #include "TubeCoupling.h"
@@ -166,6 +171,110 @@ TEST_F(MeshIO, RejectNonTetsWithoutReplacingPreviousMesh)
     EXPECT_EQ(output.volume.cells.size(), 768);
 }
 
+TEST_F(MeshIO, ThinSelectionGradingAndTags)
+{
+    vtkNew<vtkPolyData> patch;
+    vtkNew<vtkPoints> p;
+    p->InsertNextPoint(0,0,0);
+    p->InsertNextPoint(1,0,0);
+    p->InsertNextPoint(1,0,1);
+    p->InsertNextPoint(0,0,1);
+    patch->SetPoints(p);
+    vtkNew<vtkCellArray> triangles;
+    const vtkIdType a[]{0,1,2}, b[]{0,3,2}; // Deliberately inconsistent winding.
+    triangles->InsertNextCell(3,a);
+    triangles->InsertNextCell(3,b);
+    patch->SetPolys(triangles);
+    bio::ThinOptions settings;
+    settings.layers = {3,2,false};
+    settings.mode = bio::ThicknessMode::LinearZ;
+    settings.endThickness = 0.4;
+    settings.side = bio::OffsetSide::Both;
+    const auto wall = bio::extrudeSurface(patch,settings);
+    ASSERT_EQ(wall.mesh.volume.cells.size(),18);
+    ASSERT_EQ(wall.mesh.volume.points.size(),16);
+    EXPECT_NEAR(wall.mesh.volume.points[0].y(),0.1,1e-12);
+    EXPECT_NEAR(wall.mesh.volume.points[1].y(),0.1-0.2/7,1e-12);
+    EXPECT_NEAR(wall.mesh.volume.points[11].y(),-0.2,1e-12);
+    double volume = 0;
+    for (std::size_t i = 0; i < 18; ++i)
+        volume += bio::signedVolume(wall.mesh.volume.tetrahedron(i));
+    EXPECT_NEAR(volume,0.3,1e-12);
+    vtkNew<vtkXMLUnstructuredGridWriter> writer;
+    writer->SetInputData(wall.mesh.geometryGrid());
+    writer->SetFileName("roundtrip.vtu");
+    ASSERT_TRUE(writer->Write());
+    bio::VtkMesh read;
+    ASSERT_EQ(bio::readMesh("roundtrip.vtu",read),"");
+    auto grid = read.geometryGrid();
+    auto* tags = grid->GetCellData()->GetArray("ThinFaceTags");
+    ASSERT_NE(tags,nullptr);
+    int counts[4]{};
+    for (int i = 0; i < 18; ++i)
+        for (int j = 0; j < 4; ++j)
+            ++counts[int(tags->GetComponent(i,j))];
+    EXPECT_EQ(counts[1],2);
+    EXPECT_EQ(counts[2],2);
+    EXPECT_EQ(counts[3],24);
+    settings.side = bio::OffsetSide::Inward;
+    settings.selection = {0};
+    settings.mode = bio::ThicknessMode::PointData;
+    EXPECT_THROW(bio::extrudeSurface(patch,settings),std::invalid_argument);
+    vtkNew<vtkDoubleArray> field;
+    field->SetName("Thickness");
+    for (double value : {0.1,0.2,0.3,0.4}) field->InsertNextValue(value);
+    patch->GetPointData()->AddArray(field);
+    settings.edgeLimit = 0.25;
+    const auto part = bio::extrudeSurface(patch,settings);
+    EXPECT_EQ(part.limited,1);
+    EXPECT_EQ(part.mesh.volume.cells.size(),9);
+    EXPECT_NEAR(part.mesh.volume.points[8].y(),0.25,1e-12);
+    EXPECT_NEAR(part.mesh.volume.points[11].y(),0,1e-12);
+    settings.selection = {0,0};
+    EXPECT_THROW(bio::extrudeSurface(patch,settings),std::invalid_argument);
+}
+
+TEST_F(MeshIO, ThinClosedSurface)
+{
+    vtkNew<vtkPolyData> patch;
+    vtkNew<vtkPoints> points;
+    for (const auto& v : bio::Positions{{1,1,1},{1,-1,-1},{-1,1,-1},{-1,-1,1}})
+        points->InsertNextPoint(v.data());
+    vtkNew<vtkCellArray> triangles;
+    const vtkIdType faces[][3] = {{0,1,2},{0,1,3},{0,2,3},{1,2,3}};
+    for (const auto& face : faces) triangles->InsertNextCell(3,face);
+    patch->SetPoints(points);
+    patch->SetPolys(triangles);
+    bio::ThinOptions settings;
+    const auto wall = bio::extrudeSurface(patch,settings);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_NEAR(wall.mesh.volume.points[3*i+2].norm(),std::sqrt(3.)+0.2,1e-12);
+    settings.side = bio::OffsetSide::Inward;
+    settings.thickness = 2;
+    EXPECT_THROW(bio::extrudeSurface(patch,settings),std::invalid_argument);
+}
+
+TEST_F(MeshIO, ThinCollision)
+{
+    vtkNew<vtkPolyData> patch;
+    vtkNew<vtkPoints> points;
+    vtkNew<vtkCellArray> triangles;
+    for (int i = 0; i < 2; ++i)
+    {
+        points->InsertNextPoint(0,0,0.15*i);
+        points->InsertNextPoint(1,0,0.15*i);
+        points->InsertNextPoint(0,1,0.15*i);
+        const vtkIdType face[]{3*i,3*i+1,3*i+2};
+        triangles->InsertNextCell(3,face);
+    }
+    patch->SetPoints(points);
+    patch->SetPolys(triangles);
+    EXPECT_THROW(bio::extrudeSurface(patch,{}),std::invalid_argument);
+    bio::ThinOptions settings;
+    settings.thickness = 0.1;
+    EXPECT_NO_THROW(bio::extrudeSurface(patch,settings));
+}
+
 TEST_F(MeshIO, SurfacesHaveNoVolume)
 {
     vtkNew<vtkPolyData> surface;
@@ -194,6 +303,9 @@ TEST_F(MeshIO, SurfacesHaveNoVolume)
         EXPECT_TRUE(output.volume.cells.empty());
         EXPECT_EQ(output.data->GetNumberOfPoints(), 3);
         EXPECT_EQ(output.data->GetNumberOfCells(), 1);
+        auto wall = bio::extrudeSurface(vtkPolyData::SafeDownCast(output.data), {});
+        EXPECT_EQ(wall.mesh.volume.cells.size(), 6);
+        EXPECT_GT(wall.minJacobian, 0);
     }
 }
 }

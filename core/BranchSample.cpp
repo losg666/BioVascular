@@ -79,40 +79,43 @@ static constexpr std::size_t jointNodes = 3 * (3 * half - 1), sectionNodes = 6 *
 static constexpr std::size_t wallNodes = jointNodes + 3 * layers * sectionNodes;
 
 // All arcs run from +Y to -Y. Only the first arc stores the two poles.
-static std::size_t arcNode(std::size_t start, int arc, int i)
+static std::size_t arcNode(std::size_t start, int arc, int i, std::size_t width)
 {
     if (arc == 0 || i == 0 || i == half)
-        return start + 3 * i;
-    return start + 3 * (half + 1 + (arc - 1) * (half - 1) + i - 1);
+        return start + width * i;
+    return start + width * (half + 1 + (arc - 1) * (half - 1) + i - 1);
 }
 
-static void connectBranch(MeshData& mesh, bool lumen)
+static void connectBranch(MeshData& mesh, bool lumen, std::size_t width)
 {
+    // Keep three fluid rings independent of the solid resolution.
+    const auto sectionSize = width * 2 * half;
+    const auto jointSize = width * (3 * half - 1);
     mesh.branchPorts.resize(mesh.points.size(), BranchPort::None);
-    std::size_t start = jointNodes, center = wallNodes;
+    std::size_t start = jointSize, center = wallNodes;
     for (int port : {0, -1, 1})
     {
         const auto cap = port == 0 ? BranchPort::Inlet : port < 0 ? BranchPort::Left : BranchPort::Right;
         const int joint[] = {port == 1 ? 1 : 0, port == -1 ? 1 : 2};
-        for (int k = 1; k <= layers; ++k, start += sectionNodes)
+        for (int k = 1; k <= layers; ++k, start += sectionSize)
         {
             const auto prevCenter = k == 1 ? wallNodes : center;
             ++center;
             if (k == layers)
             {
-                std::fill_n(mesh.branchPorts.begin() + start, sectionNodes, cap);
+                std::fill_n(mesh.branchPorts.begin() + start, sectionSize, cap);
                 if (lumen)
                     mesh.branchPorts[center] = cap;
             }
             // The trunk uses joint arcs 0/2, the left branch 0/1 and the right 1/2.
             for (int side = 0; side < 2; ++side)
             {
-                const auto previous = k == 1 ? 0 : start - sectionNodes;
+                const auto previous = k == 1 ? 0 : start - sectionSize;
                 const int arc = k == 1 ? joint[side] : side;
                 for (int i = 0; i < half; ++i)
                 {
-                    const auto u = arcNode(previous, arc, i), v = arcNode(previous, arc, i+1);
-                    const auto w = arcNode(start, side, i), x = arcNode(start, side, i+1);
+                    const auto u = arcNode(previous, arc, i, width), v = arcNode(previous, arc, i+1, width);
+                    const auto w = arcNode(start, side, i, width), x = arcNode(start, side, i+1, width);
                     if (lumen)
                     {
                         // Fill the axial prism using the same diagonal as the first ring.
@@ -124,7 +127,7 @@ static void connectBranch(MeshData& mesh, bool lumen)
                             mesh.cells.push_back(cell);
                         }
                     }
-                    for (int j = 0; j < 2; ++j)
+                    for (std::size_t j = 0; j+1 < width; ++j)
                     {
                         const std::size_t ring[] = {v, v+1, u+1, w+1, w, x};
                         for (int n = 0; n < 6; ++n)
@@ -145,7 +148,7 @@ static void connectBranch(MeshData& mesh, bool lumen)
         mesh.cellIds.push_back(i + 1);
 }
 
-MeshData makeHollowBranch(double trunkRadius, double branchRadius, double thickness, double angleDegrees)
+MeshData makeHollowBranch(double trunkRadius, double branchRadius, double thickness, double angleDegrees, WallLayers radial)
 {
     if (!(trunkRadius > 0 && branchRadius > 0 && thickness > 0 &&
           angleDegrees >= 30 && angleDegrees <= 150 && std::isfinite(trunkRadius + branchRadius + thickness)))
@@ -155,15 +158,16 @@ MeshData makeHollowBranch(double trunkRadius, double branchRadius, double thickn
     const double outer = std::max(trunkRadius, branchRadius) + thickness;
     const double transition = outer / s;
     MeshData mesh;
-    mesh.points.reserve(wallNodes);
+    const auto offsets = radial.offsets(thickness);
+    mesh.points.reserve(wallNodes / 3 * offsets.size());
 
     // Each joint half-ring is shared by two ports. The three cutting planes
     // bisect the angles between the corresponding axes.
     for (int arc = 0; arc < 3; ++arc)
         for (int i = arc ? 1 : 0; i <= half - (arc != 0); ++i)
-            for (int j = 0; j <= 2; ++j)
+            for (std::size_t j = 0; j < offsets.size(); ++j)
             {
-                const double r = trunkRadius + j * thickness / 2;
+                const double r = trunkRadius + offsets[j];
                 const double phi = std::numbers::pi * i / half;
                 const double x = r * std::sin(phi);
                 mesh.points.emplace_back((arc - 1) * x, r * std::cos(phi),
@@ -185,25 +189,26 @@ MeshData makeHollowBranch(double trunkRadius, double branchRadius, double thickn
                                        : trunkRadius;
             for (int side = 0; side < 2; ++side)
                 for (int i = side; i <= half - side; ++i)
-                    for (int j = 0; j <= 2; ++j)
+                    for (std::size_t j = 0; j < offsets.size(); ++j)
                     {
                         const double phi = std::numbers::pi * i / half;
-                        const double r = radius + j * thickness / 2;
+                        const double r = radius + offsets[j];
                         Eigen::Vector3d point = distance * axis + (2 * side - 1) * r * std::sin(phi) * across;
                         point.y() = r * std::cos(phi);
                         if (k < 4)
-                            point += (1 - t) * mesh.points[arcNode(0, joint[side], i) + j].dot(axis) * axis;
+                            point += (1 - t) * mesh.points[arcNode(0, joint[side], i, offsets.size()) + j].dot(axis) * axis;
                         mesh.points.push_back(point);
                     }
         }
     }
-    connectBranch(mesh, false);
+    connectBranch(mesh, false, offsets.size());
     return mesh;
 }
 
 MeshData makeBranchLumen(const MeshData& wall)
 {
-    if (wall.points.size() != wallNodes || wall.branchPorts.size() != wallNodes)
+    const auto width = wallStride(wall);
+    if (wall.points.size() != wallNodes / 3 * width || wall.branchPorts.size() != wall.points.size())
         throw std::invalid_argument("Invalid branch boundary tags");
     MeshData mesh;
     mesh.points.resize(wallNodes);
@@ -214,23 +219,23 @@ MeshData makeBranchLumen(const MeshData& wall)
         const auto count = start ? sectionNodes : jointNodes;
         Eigen::Vector3d mid = Eigen::Vector3d::Zero();
         if (!start)
-            mid = (wall.points[0] + wall.points[3*half]) / 2;
+            mid = (wall.points[0] + wall.points[width*half]) / 2;
         else
         {
             for (std::size_t i = start; i < start + count; i += 3)
-                mid += wall.points[i];
+                mid += wall.points[i/3*width];
             mid /= 2 * half;
         }
         mesh.points.push_back(mid);
         for (std::size_t i = start; i < start + count; i += 3)
         {
-            mesh.points[i] = (2 * mid + wall.points[i]) / 3;
-            mesh.points[i+1] = (mid + 2 * wall.points[i]) / 3;
-            mesh.points[i+2] = wall.points[i];
+            mesh.points[i] = (2 * mid + wall.points[i/3*width]) / 3;
+            mesh.points[i+1] = (mid + 2 * wall.points[i/3*width]) / 3;
+            mesh.points[i+2] = wall.points[i/3*width];
         }
         start += count;
     }
-    connectBranch(mesh, true);
+    connectBranch(mesh, true, 3);
     for (std::size_t i = 0; i < mesh.cells.size(); ++i)
         if (!(signedVolume(mesh.tetrahedron(i)) > 0))
             throw std::invalid_argument("Inverted lumen element");

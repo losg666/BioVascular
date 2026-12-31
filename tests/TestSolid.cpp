@@ -11,6 +11,92 @@
 #include "TubeMorph.h"
 #include <gtest/gtest.h>
 
+#include "MeshQuality.h"
+#include <chrono>
+#include <Eigen/LU>
+
+TEST(WallLayers, GradingAndInterfaces)
+{
+    const bio::WallLayers outward{3, 2, false}, inward{3, 2, true};
+    EXPECT_EQ(outward.offsets(7), (std::vector<double>{0,1,3,7}));
+    EXPECT_EQ(inward.offsets(7), (std::vector<double>{0,4,6,7}));
+    EXPECT_THROW((bio::WallLayers{0}.offsets(1)), std::invalid_argument);
+    EXPECT_THROW((bio::WallLayers{4, 0.9}.offsets(1)), std::invalid_argument);
+    const auto curve = bio::makeCenterlineVessel({{0,0,0},{0.4,0,3},{0.8,0.4,6}}, 1, 0.2, {}, inward);
+    EXPECT_GT(curve.minimumJacobian, 0);
+    const auto branch = bio::makeHollowBranch(1, 0.7, 0.2, 75, outward);
+    const auto flow = bio::solveStokes(branch, 2, 1, 1);
+    for (std::size_t i = 0; i < branch.points.size()/4; ++i)
+    {
+        ASSERT_EQ(flow.lumen.points[3*i+2], branch.points[4*i]);
+        ASSERT_EQ(flow.wallPressure[4*i], flow.pressure[3*i+2]);
+    }
+    EXPECT_GT(bio::solvePressure(branch, 1, 1000, 0.3, 2).peaks()[0], 0);
+    const auto tube = bio::makeHollowTube(1, 0.2, 16, 24, inward);
+    EXPECT_EQ(bio::makeTubeLumen(tube).points, bio::makeTubeLumen(bio::makeHollowTube(1, 0.2)).points);
+}
+
+class WallStudy : public testing::TestWithParam<int> {};
+INSTANTIATE_TEST_SUITE_P(Radial, WallStudy, testing::Values(1,2,3,4,6,8));
+
+TEST_P(WallStudy, Pressure)
+{
+    const int n = GetParam();
+    constexpr double E = 1200, nu = 0.45, p = 90 * 0.133322387415; // kPa, mm
+    const auto tube = bio::makeHollowTube(1, 0.2, 16, 24, {n});
+    ASSERT_EQ(tube.cells.size(), 2304*n);
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = bio::solvePressure(tube, 1, E, nu, p);
+    const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+
+    // Average hoop stress over the central two axial bands, away from clamped ends.
+    double hoop = 0, volume = 0, minJ = 1, maxRatio = 0;
+    for (std::size_t i = 0; i < tube.cells.size(); ++i)
+    {
+        const auto q = bio::evaluateQuality(tube.tetrahedron(i));
+        ASSERT_GT(q.scaledJacobian, 0);
+        minJ = std::min(minJ, q.scaledJacobian);
+        maxRatio = std::max(maxRatio, q.edgeRatio);
+        const auto& c = tube.cells[i];
+        const auto& x = tube.points[c[0]];
+        if (x.z() < 2.625 || x.z() > 3)
+            continue;
+        Eigen::Matrix3d dx, du;
+        Eigen::Vector3d center = x;
+        for (int j = 0; j < 3; ++j)
+        {
+            dx.col(j) = tube.points[c[j+1]] - x;
+            du.col(j) = result.displacement[c[j+1]] - result.displacement[c[0]];
+            center += tube.points[c[j+1]];
+        }
+        const Eigen::Matrix3d grad = du * dx.inverse();
+        const auto tangent = Eigen::Vector3d(-center.y(), center.x(), 0).normalized();
+        hoop += q.determinant * E/(1+nu) * (tangent.dot(grad*tangent) + nu/(1-2*nu)*grad.trace());
+        volume += q.determinant;
+    }
+    const double u = result.displacement[8*24*(n+1)].x();
+    EXPECT_GT(u, 0);
+    EXPECT_GT(hoop/volume, 0);
+    std::cout << "M1 " << n << " " << u << " " << hoop/volume << " " << minJ
+              << " " << maxRatio << " " << ms << std::endl;
+}
+
+TEST(WallLayers, LongCylinder)
+{
+    // Midspan of a long fixed-end cylinder approximates plane strain.
+    constexpr double a = 0.3, b = 0.36, E = 1200, nu = 0.3, p = 12;
+    constexpr double A = p*a*a/(b*b-a*a);
+    constexpr double exact = (1+nu)/E * A * ((1-2*nu)*a+b*b/a);
+    for (int sectors : {24, 48})
+    {
+        const auto tube = bio::makeHollowTube(a, b-a, 48, sectors, {4});
+        const auto result = bio::solvePressure(tube, a, E, nu, p);
+        const double u = result.displacement[24*sectors*5].x();
+        std::cout << "Lame " << sectors << " " << u << " " << exact << std::endl;
+        EXPECT_NEAR(u, exact, 0.03*exact);
+    }
+}
+
 TEST(Bifurcation, PressureAndSplit)
 {
     const auto wall = bio::makeHollowBranch(1, 0.7, 0.2, 75);

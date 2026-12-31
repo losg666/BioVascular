@@ -6,7 +6,6 @@
 #ifdef BIOVASCULAR_BUILD_MFEM
 #include "MagneticScan.h"
 #include <QLineEdit>
-#include <QFile>
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QListWidget>
@@ -21,6 +20,7 @@
 #include <QTabWidget>
 #include <QTabBar>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <vtkCamera.h>
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
@@ -40,6 +40,71 @@
 #include <vtkRenderer.h>
 #include <vtkRendererCollection.h>
 #include <gtest/gtest.h>
+
+#include <QFile>
+#include <QDialog>
+#include <QMouseEvent>
+#include <filesystem>
+#include <vtkPointSet.h>
+#include <vtkCellData.h>
+
+TEST(Desktop, ThinSurfacePreview)
+{
+    QTemporaryDir dir;
+    QFile file(dir.filePath("patch.stl"));
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("solid patch\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\n"
+               "vertex 1 1 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\n"
+               "vertex 0 0 0\nvertex 1 1 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid patch\n");
+    file.close();
+    MainWindow window;
+    window.show();
+    window.loadFile(file.fileName());
+    auto* action = window.findChild<QAction*>("thinVolume");
+    ASSERT_TRUE(action && action->isEnabled());
+    QTimer::singleShot(100,&window,[] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_TRUE(dialog);
+        auto* apply = dialog->findChild<QPushButton*>("thinApply");
+        auto* preview = dialog->findChild<QPushButton*>("thinPreview");
+        auto* layers = dialog->findChild<QSpinBox*>("thinLayers");
+        EXPECT_FALSE(apply->isEnabled());
+        auto* view = dialog->findChild<QVTKOpenGLNativeWidget*>();
+        QMouseEvent click(QEvent::MouseButtonPress,view->rect().center(),Qt::LeftButton,Qt::LeftButton,Qt::ShiftModifier);
+        QApplication::sendEvent(view,&click);
+        EXPECT_TRUE(dialog->findChild<QLabel*>("thinSummary")->text().contains("1 / 2"));
+        preview->click();
+        EXPECT_TRUE(apply->isEnabled());
+        layers->setValue(3);
+        EXPECT_FALSE(apply->isEnabled());
+        dialog->reject();
+    });
+    action->trigger();
+    ASSERT_TRUE(action->isEnabled());
+    const auto tube = std::filesystem::path(__FILE__).parent_path().parent_path() / "docs/ThinTube.vtp";
+    window.loadFile(QString::fromStdWString(tube.wstring()));
+    QTimer::singleShot(100,&window,[] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        ASSERT_TRUE(dialog);
+        dialog->findChild<QComboBox*>("thinMode")->setCurrentIndex(2);
+        dialog->findChild<QPushButton*>("thinPreview")->click();
+        QApplication::processEvents();
+        EXPECT_EQ(dialog->findChild<QScrollArea*>()->horizontalScrollBar()->maximum(),0);
+        if (qEnvironmentVariableIsSet("BIOVASCULAR_CAPTURE"))
+            dialog->grab().save(qEnvironmentVariable("BIOVASCULAR_CAPTURE") + ".thin.png");
+        auto* apply = dialog->findChild<QPushButton*>("thinApply");
+        if (apply->isEnabled()) apply->click();
+        else dialog->reject();
+    });
+    action->trigger();
+    ASSERT_FALSE(action->isEnabled());
+    const auto path = dir.filePath("wall.vtu");
+    ASSERT_TRUE(window.saveGeometry(path));
+    bio::VtkMesh wall;
+    ASSERT_EQ(bio::readMesh(path.toStdString(),wall),"");
+    EXPECT_EQ(wall.volume.cells.size(),3360);
+    EXPECT_TRUE(wall.data->GetCellData()->HasArray("ThinFaceTags"));
+}
 
 TEST(Desktop, WorkbenchPerWindow)
 {
@@ -1141,6 +1206,15 @@ TEST(Desktop, HollowTubePressure)
     tabs->setCurrentIndex(0);
     EXPECT_FALSE(play->isChecked());
     EXPECT_TRUE(tabs->isTabEnabled(results));
+    auto* layers = window.findChild<QSpinBox*>("wallLayers");
+    auto* growth = window.findChild<QDoubleSpinBox*>("wallGrowth");
+    auto* direction = window.findChild<QComboBox*>("wallDirection");
+    ASSERT_TRUE(layers && growth && direction);
+    EXPECT_EQ(layers->value(), 2);
+    EXPECT_EQ(direction->itemText(1), QStringLiteral("由外向内"));
+    layers->setValue(4);
+    growth->setValue(1.2);
+    direction->setCurrentIndex(1);
     thickness->setValue(0.3);
     radius->setValue(1.2);
     create->click();

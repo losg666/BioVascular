@@ -417,18 +417,19 @@ static std::vector<FlowResult> solveFlow(const MeshData& wall, double inlet, Out
     else
     {
         result.lumen = wall.branchPorts.empty() ? makeTubeLumen(wall) : makeBranchLumen(wall);
+        const auto width = wallStride(wall);
         wallNodes.assign(result.lumen.points.size(), wall.points.size());
-        for (std::size_t i = 0; i < wall.points.size()/3; ++i)
+        for (std::size_t i = 0; i < wall.points.size()/width; ++i)
         {
             const auto node = wall.branchPorts.empty() ? (i/tubeSectors+1)*stride-tubeSectors + i%tubeSectors : 3*i+2;
-            wallNodes.at(node) = 3*i;
+            wallNodes.at(node) = width*i;
         }
     }
     // Scale the linear system by the inlet radius so velocity and pressure
     // blocks remain comparable even for millimetre vessels expressed in metres.
     const double length = tagged ? inletRadius(wall) : wall.branchPorts.empty()
         ? (result.lumen.points[stride-tubeSectors] - result.lumen.points[0]).norm()
-        : (wall.points[0] - wall.points[3 * branchHalfSectors]).norm() / 2;
+        : (wall.points[0] - wall.points[wallStride(wall) * branchHalfSectors]).norm() / 2;
     if (!(length > 0) || !std::isfinite(length))
         throw std::invalid_argument("Invalid flow parameters");
     std::vector<Eigen::Vector3d> shearSum;

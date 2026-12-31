@@ -94,6 +94,20 @@ SolidPages::SolidPages(const WorkbenchContext& context)
     tube->addRow(tr("Branch inner radius"), branchRadius);
     tube->addRow(QCoreApplication::translate("MainWindow", "Wall thickness"), thickness);
     branchAngle = new QDoubleSpinBox;
+    layerCount = new QSpinBox;
+    layerCount->setObjectName("wallLayers");
+    layerCount->setRange(1, 16);
+    layerCount->setValue(2);
+    layerGrowth = new QDoubleSpinBox;
+    layerGrowth->setObjectName("wallGrowth");
+    layerGrowth->setRange(1, 2);
+    layerGrowth->setSingleStep(0.05);
+    layerDirection = new QComboBox;
+    layerDirection->setObjectName("wallDirection");
+    layerDirection->addItems({tr("Inside out"), tr("Outside in")});
+    tube->addRow(tr("Wall layers"), layerCount);
+    tube->addRow(tr("Growth factor"), layerGrowth);
+    tube->addRow(tr("Growth direction"), layerDirection);
     branchAngle->setObjectName("branchAngle");
     branchAngle->setRange(30, 150);
     branchAngle->setDecimals(0);
@@ -492,9 +506,15 @@ SolidPages::~SolidPages()
 bool SolidPages::createHollowModel()
 {
     const double r = radius->value();
+    const bio::WallLayers grading{layerCount->value(), layerGrowth->value(), layerDirection->currentIndex() == 1};
     if (modelType->currentIndex() == 3)
     {
-        auto branch = bio::makeHollowBranch(r, branchRadius->value(), thickness->value(), branchAngle->value());
+        auto branch = bio::makeHollowBranch(r, branchRadius->value(), thickness->value(), branchAngle->value(), grading);
+        if (!bio::validWallLayers(branch, branch.points.size(), grading.count+1))
+        {
+            status->showMessage(tr("Invalid wall layers. Check thickness and growth."));
+            return false;
+        }
         if (host.replaceGeometry(std::move(branch), modelType->currentText(),
                                  QCoreApplication::translate("MainWindow", "Wall %1")))
         {
@@ -506,7 +526,7 @@ bool SolidPages::createHollowModel()
     }
     if (modelType->currentIndex() != 2)
         return false;
-    auto straight = bio::makeHollowTube(r, thickness->value());
+    auto straight = bio::makeHollowTube(r, thickness->value(), bio::tubeLayers, bio::tubeSectors, grading);
     auto vessel = straight;
     // Move each cross-section as a unit in Z planes. A radial offset preserves
     // wall thickness and keeps the lumen and wall node numbering aligned.
@@ -525,6 +545,11 @@ bool SolidPages::createHollowModel()
         if (offset != 0)
             point.head<2>() *= 1 + offset / point.head<2>().norm();
     }
+    if (!bio::validWallLayers(vessel, vessel.points.size(), grading.count+1))
+    {
+        status->showMessage(tr("Invalid wall layers. Check thickness and growth."));
+        return false;
+    }
     if (!host.replaceGeometry(std::move(vessel), profile->currentText(),
                               QCoreApplication::translate("MainWindow", "Wall %1")))
         return false;
@@ -540,7 +565,8 @@ void SolidPages::createCenterlineModel()
 {
     if (!centerlineEditor)
         centerlineEditor = new CenterlineEditor(tabs);
-    centerlineEditor->setDimensions(radius->value(), thickness->value(), viscosity->value());
+    centerlineEditor->setDimensions(radius->value(), thickness->value(), viscosity->value(),
+                                    {layerCount->value(), layerGrowth->value(), layerDirection->currentIndex() == 1});
     if (centerlineEditor->exec() != QDialog::Accepted)
         return;
     auto vessel = centerlineEditor->takeVessel();

@@ -1,5 +1,6 @@
 #include "TubeCoupling.h"
 #include "MeshValidation.h"
+#include "TubeSample.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -16,6 +17,7 @@ CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference
 
     // Small-strain wall loads are integrated on the unloaded geometry. Only
     // the fluid domain follows the relaxed displacement, never the display scale.
+    const auto width = source.vessel.empty() ? wallStride(source) : 1;
     MeshData moved = source;
     CoupledResult result;
     double rigid = 0;
@@ -40,7 +42,7 @@ CoupledResult solveCoupledTube(const MeshData& source, const MeshData& reference
             const Eigen::Vector3d delta = source.points[i] + result.wall.displacement[i] - moved.points[i];
             if (!delta.allFinite())
                 throw std::runtime_error("Wall iteration did not converge");
-            if (!source.vessel.empty() || i%3 == 0)
+            if (i%width == 0)
                 flow.residual = std::max(flow.residual, delta.norm()/radius);
             moved.points[i] += 0.9 * delta;
         }

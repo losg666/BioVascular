@@ -1,4 +1,5 @@
 #include "TubeElasticity.h"
+#include "TubeSample.h"
 #include "MeshValidation.h"
 #include "VesselMesh.h"
 #include <map>
@@ -34,6 +35,7 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
     const auto& ports = source.branchPorts;
     if ((!ports.empty() && ports.size() != source.points.size()) || (reference && reference->branchPorts != ports))
         throw std::invalid_argument("Invalid branch boundary tags");
+    const auto width = !ports.empty() && innerRadius > 0 ? wallStride(source) : 1;
     const auto& initial = reference ? reference->points : source.points;
     mfem::Mesh mesh(3, int(source.points.size()), int(source.cells.size()));
     double low = initial.front().z(), high = low;
@@ -91,14 +93,14 @@ mfem::Mesh makeTubeMesh(const MeshData& source, double innerRadius, const MeshDa
         }
         if (!ports.empty())
         {
-            // Wall vertices are stored as inner, middle, outer triples, including at the junction.
+            // Wall vertices are stored as inner-to-outer columns, including at the junction.
             const auto port = ports[face[0]];
             if (port != BranchPort::None && ports[face[1]] == port && ports[face[2]] == port)
                 mesh.SetBdrAttribute(i, port == BranchPort::Inlet ? Inlet :
                                         port == BranchPort::Left ? Outlet : RightOutlet);
             else
-                mesh.SetBdrAttribute(i, innerRadius > 0 && face[0]%3 == 0 && face[1]%3 == 0 &&
-                                       face[2]%3 == 0 ? InnerWall : Wall);
+                mesh.SetBdrAttribute(i, innerRadius > 0 && face[0]%width == 0 && face[1]%width == 0 &&
+                                       face[2]%width == 0 ? InnerWall : Wall);
             continue;
         }
         bool inlet = true, outlet = true, inner = innerRadius > 0;

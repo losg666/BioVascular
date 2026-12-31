@@ -183,6 +183,11 @@ MainWindow::MainWindow()
         model->GetProperty()->SetEdgeVisibility(checked || inspect->isChecked());
         renderWindow->Render();
     });
+    thinVolume = commands->addAction(tr("Thin volume mesh"));
+    thinVolume->setObjectName("thinVolume");
+    thinVolume->setToolTip(tr("Open a triangle STL or VTP surface first"));
+    thinVolume->setEnabled(false);
+    connect(thinVolume, &QAction::triggered, this, &MainWindow::createThinVolume);
     inspect = commands->addAction(tr("Mesh quality"));
     inspect->setObjectName("meshQuality");
     inspect->setCheckable(true);
@@ -353,6 +358,7 @@ bool MainWindow::installMesh(bio::VtkMesh mesh, const QString& name, MeshOrigin 
     const auto bytes = current.volume.points.size() * sizeof(Eigen::Vector3d);
     history.setUndoLimit(bytes ? int(std::clamp<std::size_t>((256u << 20) / bytes, 1, 32)) : 1);
     const bool volume = !current.volume.cells.empty();
+    thinVolume->setEnabled(!volume && current.data->IsA("vtkPolyData"));
     inspect->setEnabled(volume);
     inspect->setChecked(false);
     dock->show();
@@ -500,7 +506,7 @@ void MainWindow::previewPoints(const bio::Positions& points, std::span<const std
 
 void MainWindow::cancelPreview()
 {
-    current.data = bio::makeGrid(current.volume);
+    current.data = current.geometryGrid();
     refreshMesh();
 }
 
@@ -509,7 +515,7 @@ void MainWindow::commitPoints(bio::Positions points)
     if (points.size() != current.volume.points.size())
         return;
     history.push(new MoveNodes(current.volume.points, std::move(points)));
-    current.data = bio::makeGrid(current.volume);
+    current.data = current.geometryGrid();
     refreshMesh();
 }
 
@@ -517,7 +523,7 @@ void MainWindow::undoEdit()
 {
     tabs->setCurrentIndex(0);
     history.undo();
-    current.data = bio::makeGrid(current.volume);
+    current.data = current.geometryGrid();
     refreshMesh();
 }
 
@@ -525,7 +531,7 @@ void MainWindow::redoEdit()
 {
     tabs->setCurrentIndex(0);
     history.redo();
-    current.data = bio::makeGrid(current.volume);
+    current.data = current.geometryGrid();
     refreshMesh();
 }
 
@@ -570,7 +576,7 @@ bool MainWindow::saveGeometry(const QString& path)
     if (current.volume.cells.empty())
         return false;
     vtkNew<vtkXMLUnstructuredGridWriter> writer;
-    writer->SetInputData(bio::makeGrid(current.volume));
+    writer->SetInputData(current.geometryGrid());
     writer->WriteToOutputStringOn();
     if (!writer->Write() || writer->GetErrorCode())
     {

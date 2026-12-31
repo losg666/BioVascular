@@ -1,5 +1,6 @@
 #include "SolidPages.h"
 #include <QComboBox>
+#include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QTabWidget>
 #include <stdexcept>
@@ -10,6 +11,9 @@ bool SolidPages::createVessel(bool branch, const QJsonObject& p)
     profile->setCurrentIndex(0);
     radius->setValue(p.value("inner_radius_mm").toDouble(1));
     thickness->setValue(p.value("wall_mm").toDouble(0.2));
+    layerCount->setValue(p.value("wall_layers").toInt(2));
+    layerGrowth->setValue(p.value("wall_growth").toDouble(1));
+    layerDirection->setCurrentIndex(p.value("wall_reverse").toBool() ? 1 : 0);
     if (branch)
     {
         branchRadius->setValue(p.value("branch_radius_mm").toDouble(0.7));

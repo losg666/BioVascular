@@ -1,5 +1,5 @@
 #pragma once
-#include "MeshData.h"
+#include "TubeSample.h"
 #include <optional>
 
 namespace bio
@@ -25,8 +25,8 @@ struct CenterlineVessel
 };
 
 MeshData makeTaggedTube(double radius, double thickness, std::size_t layers,
-                        std::size_t sectors, std::size_t rings);
+                        std::size_t sectors, std::size_t rings, WallLayers radial = {});
 
 CenterlineVessel makeCenterlineVessel(const Positions& control, double radius, double thickness,
-                                    const std::vector<VesselLesion>& lesions);
+                                    const std::vector<VesselLesion>& lesions, WallLayers radial = {});
 }

@@ -113,6 +113,9 @@ private:
     QStatusBar* status;
     CenterlineEditor* centerlineEditor = nullptr;
     QComboBox *modelType, *profile;
+    QSpinBox* layerCount;
+    QDoubleSpinBox* layerGrowth;
+    QComboBox* layerDirection;
     QDoubleSpinBox *radius, *thickness, *branchRadius, *branchAngle;
     bio::MeshData boundaryReference;
     int calculationPage, resultsPage;

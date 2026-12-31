@@ -94,6 +94,8 @@
 </context>
 <context>
     <name>MainWindow</name>
+    <message><source>Thin volume mesh</source><translation>薄体网格</translation></message>
+    <message><source>Open a triangle STL or VTP surface first</source><translation>请先打开 STL 或 VTP 三角面文件</translation></message>
     <message>
         <location filename="../app/MainWindow.cpp" line="+179"/>
         <source>Mesh edges</source>
@@ -288,7 +290,58 @@
     </message>
 </context>
 <context>
+    <name>ThinDialog</name>
+    <message><source>Thin volume mesh</source><translation>薄体网格</translation></message>
+    <message><source>Shift + click toggles a triangle. Open surfaces follow the first selected normal.</source><translation>Shift + 单击切换选中状态。
+开放面方向由首个选中面决定。</translation></message>
+    <message><source>Select all</source><translation>全选</translation></message>
+    <message><source>Clear selection</source><translation>清空选择</translation></message>
+    <message><source>Outward</source><translation>向外</translation></message>
+    <message><source>Inward</source><translation>向内</translation></message>
+    <message><source>Both sides</source><translation>双向</translation></message>
+    <message><source>Uniform</source><translation>均匀</translation></message>
+    <message><source>Linear along Z</source><translation>沿 Z 线性变化</translation></message>
+    <message><source>VTP Thickness</source><translation>VTP 厚度场</translation></message>
+    <message><source>Extrusion</source><translation>拉伸方向</translation></message>
+    <message><source>Thickness mode</source><translation>厚度模式</translation></message>
+    <message><source>Thickness / Z min</source><translation>厚度 / Z 下端</translation></message>
+    <message><source>Thickness at Z max</source><translation>Z 上端厚度</translation></message>
+    <message><source>Inside out</source><translation>由内向外</translation></message>
+    <message><source>Outside in</source><translation>由外向内</translation></message>
+    <message><source>Off</source><translation>关闭</translation></message>
+    <message><source>Layers</source><translation>壁厚层数</translation></message>
+    <message><source>Growth</source><translation>层厚增长率</translation></message>
+    <message><source>Growth direction</source><translation>增长方向</translation></message>
+    <message><source>Normal smoothing</source><translation>法向平滑次数</translation></message>
+    <message><source>Limit / min edge</source><translation>限厚 / 最短边</translation></message>
+    <message><source>Source</source><translation>返回选面</translation></message>
+    <message><source>Preview</source><translation>预览</translation></message>
+    <message><source>Cancel</source><translation>取消</translation></message>
+    <message><source>Generate</source><translation>生成网格</translation></message>
+    <message><source>Selected %1 / %2</source><translation>已选择 %1 / %2 个面</translation></message>
+    <message><source>Select at least one triangle.</source><translation>请至少选择一个三角面。</translation></message>
+    <message><source>%1 Tet4
+Min J %2
+Max edge ratio %3
+Thickness %4 – %5 mm
+Limited nodes %6</source><translation>%1 个四面体
+最小缩放雅可比 %2
+最大边长比 %3
+厚度 %4 – %5 mm
+限厚节点 %6</translation></message>
+</context>
+<context>
     <name>MeshError</name>
+    <message><source>Invalid thin volume parameters</source><translation>薄体网格参数无效</translation></message>
+    <message><source>Expected point scalar Thickness</source><translation>需要 VTP 节点标量 Thickness</translation></message>
+    <message><source>Select triangle cells only</source><translation>请选择三角面，其他面请先三角化</translation></message>
+    <message><source>Duplicate or degenerate triangle</source><translation>存在重复或退化的三角面</translation></message>
+    <message><source>Non-manifold surface</source><translation>选面存在非流形连接</translation></message>
+    <message><source>Non-orientable surface</source><translation>无法统一选面法向</translation></message>
+    <message><source>No Z extent in selection</source><translation>所选面没有 Z 方向跨度</translation></message>
+    <message><source>Invalid local thickness</source><translation>局部厚度必须为有限正数</translation></message>
+    <message><source>Folded wall layer</source><translation>分层发生翻转或退化，请减小厚度或调整平滑次数</translation></message>
+    <message><source>Overlapping wall elements</source><translation>管壁单元相互穿透，请减小厚度或设置局部限厚</translation></message>
     <message><source>1D artery requires a matching RCR outlet</source><translation>请先启用对应出口的 RCR</translation></message>
     <message><source>Invalid 1D artery</source><translation>1D 管段参数无效</translation></message>
     <message><source>Invalid 1D coefficients</source><translation>1D 管段系数无效</translation></message>
@@ -710,6 +763,12 @@
 </context>
 <context>
     <name>SolidPages</name>
+    <message><source>Invalid wall layers. Check thickness and growth.</source><translation>管壁分层出现退化或翻转，请检查壁厚和增长率。</translation></message>
+    <message><source>Wall layers</source><translation>壁厚层数</translation></message>
+    <message><source>Growth factor</source><translation>层厚增长率</translation></message>
+    <message><source>Growth direction</source><translation>增长方向</translation></message>
+    <message><source>Inside out</source><translation>由内向外</translation></message>
+    <message><source>Outside in</source><translation>由外向内</translation></message>
     <message><source>1D outlets (enable RCR first)</source><translation>1D 出口（先启用对应 RCR）</translation></message>
     <message><source>
 1D %1: %2 mmHg, %3 mL/min</source><translation>
